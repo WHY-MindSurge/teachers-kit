@@ -76,10 +76,14 @@ node --no-warnings server/src/index.js
 
 | provider | 需要字段 | 说明 |
 | --- | --- | --- |
-| `smsbao` | user, password, sign | 短信宝，个人可注册、按条计费，最省事 |
-| `ihuyi` | account, password | 互亿无线，注册送测试条数 |
+| `ihuyi` | account, password | 互亿无线，注册送 10 条测试短信，国内可达 |
+| `smsbao` | user, password, sign | 短信宝，按条计费（最低充值），最稳定 |
 | `aliyun` | accessKeyId, accessKeySecret, sign, template | 阿里云短信，sign 为签名名称、template 为模板 CODE |
 | `webhook` | url | 你自己的短信网关，服务端会 POST `{"phone","code","content"}` |
+| `textbelt` | key（默认 `textbelt`） | 免费、免注册，每天 1 条；**免费 key 已对中国大陆号码关闭**，只能测境外号码 |
+
+> 说明：中国大陆短信受实名与签名报备限制，没有「免费 + 免注册 + 能发国内手机」的通道；
+> 免费额度来自各平台的新用户试用（互亿无线 10 条、阿里云/腾讯云试用额度）。
 
 配置不全时会自动退回演示模式（验证码显示在页面上），不会报错。
 

@@ -19,7 +19,7 @@ const fs = require('node:fs');
 const path = require('node:path');
 
 const ROOT = path.resolve(__dirname, '..', '..');
-const LABELS = { smsbao: '短信宝', ihuyi: '互亿无线', aliyun: '阿里云短信', webhook: '自定义网关' };
+const LABELS = { smsbao: '短信宝', ihuyi: '互亿无线', aliyun: '阿里云短信', webhook: '自定义网关', textbelt: 'Textbelt 免费短信' };
 
 function configPath() {
   if (process.env.TK_SMS_CONFIG) return process.env.TK_SMS_CONFIG;
@@ -47,6 +47,7 @@ function envConfig() {
   if (env.TK_SMS_ACCESS_KEY_SECRET) out.accessKeySecret = env.TK_SMS_ACCESS_KEY_SECRET;
   if (env.TK_SMS_TEMPLATE) out.template = env.TK_SMS_TEMPLATE;
   if (env.TK_SMS_WEBHOOK_URL) out.url = env.TK_SMS_WEBHOOK_URL;
+  if (env.TK_SMS_KEY) out.key = env.TK_SMS_KEY;
   return out;
 }
 
@@ -61,7 +62,8 @@ function missingFields(cfg) {
     smsbao: ['user', 'password'],
     ihuyi: ['account', 'password'],
     aliyun: ['accessKeyId', 'accessKeySecret', 'sign', 'template'],
-    webhook: ['url']
+    webhook: ['url'],
+    textbelt: ['key']
   }[cfg.provider];
   if (!need) return ['provider'];
   return need.filter(k => !cfg[k]);
@@ -154,6 +156,27 @@ async function sendWebhook(cfg, phone, code, content) {
   if (!res.ok) throw new Error('自定义短信网关返回 ' + res.status);
 }
 
+/**
+ * Textbelt（https://textbelt.com）：免费 key `textbelt` 每天 1 条，无需注册。
+ * 免费 key 对中国大陆号码已关闭，仅适合测试或境外号码；国内请用短信宝/互亿/阿里云。
+ */
+async function sendTextbelt(cfg, phone, content) {
+  const e164 = /^1[3-9]\d{9}$/.test(phone) ? '+86' + phone : (String(phone).startsWith('+') ? phone : '+' + phone);
+  const body = new URLSearchParams({
+    phone: e164, message: content, key: cfg.key || 'textbelt'
+  }).toString();
+  const res = await http('https://textbelt.com/text', {
+    method: 'POST', headers: { 'Content-Type': 'application/x-www-form-urlencoded' }, body
+  });
+  const data = await res.json().catch(() => ({}));
+  if (data.success) return;
+  const err = String(data.error || '');
+  if (/disabled for this country/i.test(err)) {
+    throw new Error('Textbelt 免费 key 不支持中国大陆号码，请改用短信宝/互亿/阿里云（见 README「接真实短信」）');
+  }
+  throw new Error('Textbelt 发送失败：' + (err || res.status));
+}
+
 /** 发送验证码；未配置时抛错（调用方据此退回演示模式） */
 async function send(phone, code) {
   const st = status();
@@ -164,6 +187,7 @@ async function send(phone, code) {
   if (cfg.provider === 'ihuyi') return sendIhuyi(cfg, phone, content);
   if (cfg.provider === 'aliyun') return sendAliyun(cfg, phone, code);
   if (cfg.provider === 'webhook') return sendWebhook(cfg, phone, code, content);
+  if (cfg.provider === 'textbelt') return sendTextbelt(cfg, phone, content);
   throw new Error('不支持的短信通道：' + cfg.provider);
 }
 
