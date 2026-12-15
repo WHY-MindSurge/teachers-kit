@@ -1,0 +1,4 @@
+// 作业统计大师 · 安卓端（WebView 壳，指向老师电脑/公网地址）
+plugins {
+    id 'com.android.application' version '8.5.2' apply false
+}
