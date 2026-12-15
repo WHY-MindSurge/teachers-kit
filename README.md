@@ -26,6 +26,10 @@ Windows 安装包见 [Releases](https://github.com/WHY-MindSurge/teachers-kit/re
 | --- | --- | --- |
 | ![工作台](docs/screenshots/workspace.png) | ![行为分](docs/screenshots/behavior.png) | ![学生码](docs/screenshots/stucode.png) |
 
+| 家长端（手机） | 分析中心 |
+| --- | --- |
+| ![家长端](docs/screenshots/parent.png) | ![分析中心](docs/screenshots/report.png) |
+
 ## 快速开始
 
 ```powershell
