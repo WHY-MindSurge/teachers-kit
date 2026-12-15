@@ -96,7 +96,7 @@ const server = http.createServer(async (req, res) => {
       if (!m) return error(res, '接口不存在', 404);
       const ctx = { req, res, query: u.searchParams, params: m.params, user: null, body: {} };
       if (req.method !== 'GET' && req.method !== 'HEAD') ctx.body = await readJson(req);
-      const needAuth = !/^\/api\/auth\/(login|register|send-code|login-code|sms-status)$/.test(pathname);
+      const needAuth = !/^\/api\/auth\/(login|register|send-code|login-code|login-invite|sms-status|qr-create|qr-poll)$/.test(pathname);
       if (needAuth) {
         ctx.user = auth(req);
         if (!ctx.user) return error(res, '登录已过期，请重新登录', 401);

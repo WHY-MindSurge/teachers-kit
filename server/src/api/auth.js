@@ -108,6 +108,78 @@ module.exports = (route) => {
     return { token: makeToken(user.id), user: publicUser(user) };
   });
 
+  /**
+   * 扫码登录（设备授权）：
+   * 电脑端拿 ticket 显示二维码 → 手机端已登录后扫一扫确认 → 电脑端轮询拿到 token。
+   * 不需要短信、微信或任何第三方资质。
+   */
+  route('POST', '/api/auth/qr-create', () => {
+    const ticket = crypto.randomBytes(18).toString('base64url');
+    const ttl = 180;
+    const expireAt = new Date(Date.now() + ttl * 1000).toISOString();
+    run('INSERT INTO qr_logins (id, ticket, status, created_at, expire_at) VALUES (?,?,?,?,?)',
+      id(), ticket, 'pending', now(), expireAt);
+    return { ticket, ttl, expireAt };
+  });
+
+  route('GET', '/api/auth/qr-poll', ({ query }) => {
+    const ticket = String(query.get('ticket') || '').trim();
+    const row = get('SELECT * FROM qr_logins WHERE ticket = ?', ticket);
+    if (!row) throw new Error('二维码不存在或已失效');
+    if (new Date(row.expire_at).getTime() < Date.now()) {
+      if (row.status === 'pending') run("UPDATE qr_logins SET status = 'expired' WHERE id = ?", row.id);
+      return { status: 'expired' };
+    }
+    if (row.status === 'approved' && row.token && !row.used) {
+      run('UPDATE qr_logins SET used = 1 WHERE id = ?', row.id);
+      const u = get('SELECT * FROM users WHERE id = ?', row.user_id);
+      return { status: 'approved', token: row.token, user: publicUser(u) };
+    }
+    return { status: row.status };
+  });
+
+  /** 手机端（需已登录）：确认这次扫码登录 */
+  route('POST', '/api/auth/qr-approve', ({ user, body }) => {
+    const ticket = String(body.ticket || '').trim();
+    const row = get('SELECT * FROM qr_logins WHERE ticket = ?', ticket);
+    if (!row) throw new Error('二维码不存在或已失效');
+    if (new Date(row.expire_at).getTime() < Date.now()) throw new Error('二维码已过期，请在电脑上刷新');
+    if (row.status !== 'pending') throw new Error('二维码已被使用，请刷新后重试');
+    run("UPDATE qr_logins SET status = 'approved', user_id = ?, token = ? WHERE id = ?",
+      user.id, makeToken(user.id), row.id);
+    return { status: 'approved', name: user.name };
+  });
+
+  /**
+   * 家长首次激活（不用短信）：邀请码 + 孩子学生码 → 直接创建/登录家长账号并绑定孩子。
+   * 之后手机端保持登录，电脑端一律扫码登录。
+   */
+  route('POST', '/api/auth/login-invite', ({ body }) => {
+    const invite = String(body.inviteCode || '').trim().toUpperCase();
+    const studentCode = String(body.studentCode || '').trim().toUpperCase();
+    if (!studentCode) throw new Error('请输入孩子的学生码');
+    const stu = get('SELECT * FROM students WHERE UPPER(code) = ?', studentCode);
+    if (!stu) throw new Error('学生码不正确，请在老师那里核对');
+    const cls = get('SELECT * FROM classes WHERE id = ?', stu.class_id);
+    if (!cls) throw new Error('班级不存在');
+    if (invite && String(cls.invite_parent_code || '').toUpperCase() !== invite) {
+      throw new Error('邀请码与该学生不匹配');
+    }
+    const account = 'p_' + stu.code;
+    let user = get('SELECT * FROM users WHERE account = ?', account);
+    if (!user) {
+      const uid = id();
+      run('INSERT INTO users (id, account, password, name, phone, role, created_at) VALUES (?,?,?,?,?,?,?)',
+        uid, account, hash(crypto.randomUUID()), '家长·' + stu.name, '', 'parent', now());
+      user = get('SELECT * FROM users WHERE id = ?', uid);
+    }
+    if (!get('SELECT id FROM parent_students WHERE user_id = ? AND student_id = ?', user.id, stu.id)) {
+      run('INSERT INTO parent_students (id, user_id, student_id, created_at) VALUES (?,?,?,?)', id(), user.id, stu.id, now());
+    }
+    run('UPDATE students SET parent_bound = 1 WHERE id = ?', stu.id);
+    return { token: makeToken(user.id), user: publicUser(user), student: { id: stu.id, name: stu.name, className: cls.name } };
+  });
+
   route('GET', '/api/auth/me', ({ user }) => user);
 
   route('PUT', '/api/auth/profile', ({ user, body }) => {

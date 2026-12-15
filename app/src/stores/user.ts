@@ -40,8 +40,15 @@ export const useUserStore = defineStore('user', {
       if (data.user?.role !== 'parent') await this.loadClasses()
       return data
     },
-    async fetchMe() {
-      this.user = await authApi.me()
+    /** 扫码确认 / 邀请码激活后直接用服务端发回的 token 登录 */
+    async adopt(data: any) {
+      this.token = data.token
+      setToken(data.token)
+      this.user = data.user
+      if (data.user?.role !== 'parent') await this.loadClasses()
+      return data
+    },
+    async fetchMe() {      this.user = await authApi.me()
       return this.user
     },
     async loadClasses() {

@@ -1,6 +1,6 @@
 {
   "_说明": "复制本文件为 data/sms.config.json 并填入自己的参数，重启程序即生效。验证码登录页面会显示当前短信通道。",
-  "_provider可选": "smsbao（短信宝）/ ihuyi（互亿无线，注册送 10 条）/ aliyun（阿里云短信）/ webhook（自建网关）/ textbelt（免费，每天 1 条，但免费 key 不支持中国大陆号码）",
+  "_provider可选": "smsbao（短信宝）/ ihuyi（互亿无线，注册送 10 条）/ aliyun（阿里云短信）/ webhook（自建网关）/ textbelt（免费，每天 1 条，但免费 key 不支持中国大陆号码）/ android（旧安卓手机短信网关，完全免费，走自己的手机卡）",
 
   "provider": "smsbao",
   "user": "你的短信宝用户名",

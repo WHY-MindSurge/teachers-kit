@@ -3,6 +3,7 @@ import { getToken } from '@/api/http'
 
 const routes = [
   { path: '/login', name: 'login', component: () => import('@/views/Login.vue'), meta: { public: true } },
+  { path: '/scan', name: 'scan', component: () => import('@/views/Scan.vue'), meta: { title: '扫码确认' } },
   { path: '/parent', name: 'parent', component: () => import('@/views/Parent.vue'), meta: { title: '家长端' } },
   {
     path: '/',
@@ -30,7 +31,7 @@ const router = createRouter({ history: createWebHashHistory(), routes })
 
 router.beforeEach((to) => {
   if (to.meta.public) return true
-  if (!getToken()) return { path: '/login' }
+  if (!getToken()) return { path: '/login', query: { redirect: to.fullPath } }
   return true
 })
 

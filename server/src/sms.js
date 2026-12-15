@@ -11,6 +11,8 @@
  *   ihuyi    互亿无线                       account + password
  *   aliyun   阿里云短信                     accessKeyId + accessKeySecret + sign + template
  *   webhook  自定义网关                     url（POST {"phone","code","content"}）
+ *   textbelt Textbelt 免费短信（每天 1 条，大陆号码被关闭）key
+ *   android  旧安卓手机短信网关（完全免费，走自己的手机卡）url + user + password
  *
  * 未配置或配置不全时自动退回「演示模式」，验证码直接显示在页面上。
  */
@@ -19,7 +21,7 @@ const fs = require('node:fs');
 const path = require('node:path');
 
 const ROOT = path.resolve(__dirname, '..', '..');
-const LABELS = { smsbao: '短信宝', ihuyi: '互亿无线', aliyun: '阿里云短信', webhook: '自定义网关', textbelt: 'Textbelt 免费短信' };
+const LABELS = { smsbao: '短信宝', ihuyi: '互亿无线', aliyun: '阿里云短信', webhook: '自定义网关', textbelt: 'Textbelt 免费短信', android: '旧手机短信网关' };
 
 function configPath() {
   if (process.env.TK_SMS_CONFIG) return process.env.TK_SMS_CONFIG;
@@ -47,6 +49,7 @@ function envConfig() {
   if (env.TK_SMS_ACCESS_KEY_SECRET) out.accessKeySecret = env.TK_SMS_ACCESS_KEY_SECRET;
   if (env.TK_SMS_TEMPLATE) out.template = env.TK_SMS_TEMPLATE;
   if (env.TK_SMS_WEBHOOK_URL) out.url = env.TK_SMS_WEBHOOK_URL;
+  if (env.TK_SMS_URL) out.url = env.TK_SMS_URL;
   if (env.TK_SMS_KEY) out.key = env.TK_SMS_KEY;
   return out;
 }
@@ -63,7 +66,8 @@ function missingFields(cfg) {
     ihuyi: ['account', 'password'],
     aliyun: ['accessKeyId', 'accessKeySecret', 'sign', 'template'],
     webhook: ['url'],
-    textbelt: ['key']
+    textbelt: ['key'],
+    android: ['url', 'user', 'password']
   }[cfg.provider];
   if (!need) return ['provider'];
   return need.filter(k => !cfg[k]);
@@ -177,6 +181,30 @@ async function sendTextbelt(cfg, phone, content) {
   throw new Error('Textbelt 发送失败：' + (err || res.status));
 }
 
+/**
+ * SMS Gateway for Android（https://docs.sms-gate.app）：把旧安卓手机变成短信网关。
+ * 本地模式：POST http://<手机IP>:8080/message（Basic 认证）
+ * 云模式：  POST https://api.sms-gate.app/3rdparty/v1/message
+ * 完全免费，短信走自己手机卡的套餐。
+ */
+async function sendAndroid(cfg, phone, content) {
+  const e164 = /^1[3-9]\d{9}$/.test(phone) ? '+86' + phone : (String(phone).startsWith('+') ? phone : '+' + phone);
+  const base = String(cfg.url).replace(/\/+$/, '');
+  const endpoint = /\/message$/.test(base) ? base : base + '/message';
+  const res = await http(endpoint, {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/json',
+      Authorization: 'Basic ' + Buffer.from(cfg.user + ':' + cfg.password).toString('base64')
+    },
+    body: JSON.stringify({ textMessage: { text: content }, phoneNumbers: [e164] })
+  });
+  if (res.ok) return;
+  if (res.status === 401) throw new Error('旧手机短信网关认证失败（检查用户名/密码）');
+  const text = await res.text().catch(() => '');
+  throw new Error('旧手机短信网关返回 ' + res.status + (text ? '：' + text.slice(0, 120) : ''));
+}
+
 /** 发送验证码；未配置时抛错（调用方据此退回演示模式） */
 async function send(phone, code) {
   const st = status();
@@ -188,6 +216,7 @@ async function send(phone, code) {
   if (cfg.provider === 'aliyun') return sendAliyun(cfg, phone, code);
   if (cfg.provider === 'webhook') return sendWebhook(cfg, phone, code, content);
   if (cfg.provider === 'textbelt') return sendTextbelt(cfg, phone, content);
+  if (cfg.provider === 'android') return sendAndroid(cfg, phone, content);
   throw new Error('不支持的短信通道：' + cfg.provider);
 }
 

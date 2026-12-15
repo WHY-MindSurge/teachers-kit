@@ -21,6 +21,11 @@ CREATE TABLE IF NOT EXISTS users (
 CREATE TABLE IF NOT EXISTS tokens (
   token TEXT PRIMARY KEY, user_id TEXT NOT NULL, created_at TEXT NOT NULL
 );
+CREATE TABLE IF NOT EXISTS qr_logins (
+  id TEXT PRIMARY KEY, ticket TEXT UNIQUE NOT NULL, status TEXT DEFAULT 'pending',
+  user_id TEXT, token TEXT, used INTEGER DEFAULT 0, created_at TEXT NOT NULL,
+  expire_at TEXT NOT NULL
+);
 CREATE TABLE IF NOT EXISTS classes (
   id TEXT PRIMARY KEY, owner_id TEXT NOT NULL, name TEXT NOT NULL,
   grade TEXT, subject TEXT, created_at TEXT NOT NULL, sort INTEGER DEFAULT 0

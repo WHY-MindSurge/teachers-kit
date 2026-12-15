@@ -81,9 +81,30 @@ node --no-warnings server/src/index.js
 | `aliyun` | accessKeyId, accessKeySecret, sign, template | 阿里云短信，sign 为签名名称、template 为模板 CODE |
 | `webhook` | url | 你自己的短信网关，服务端会 POST `{"phone","code","content"}` |
 | `textbelt` | key（默认 `textbelt`） | 免费、免注册，每天 1 条；**免费 key 已对中国大陆号码关闭**，只能测境外号码 |
+| `android` | url, user, password | **完全免费**：旧安卓手机当短信网关（见下），短信走自己手机卡 |
 
 > 说明：中国大陆短信受实名与签名报备限制，没有「免费 + 免注册 + 能发国内手机」的通道；
 > 免费额度来自各平台的新用户试用（互亿无线 10 条、阿里云/腾讯云试用额度）。
+> 想真正零成本发家长手机，用下面的「旧安卓手机当短信网关」。
+
+#### 完全免费方案：旧安卓手机当短信网关
+
+1. 找一台闲置安卓手机（5.0 以上、能收短信的手机卡，老 SIM 卡也能用），安装开源 App
+   [SMS Gateway for Android](https://docs.sms-gate.app/)（GitHub / F-Droid / Google Play 均可下载）。
+2. 手机和电脑连同一个 Wi-Fi；打开 App 的 **Local Server** 卡片 → 启动服务，记下手机 IP、端口 `8080`，以及 Basic 认证的用户名/密码。
+3. 在 `data/sms.config.json` 里写：
+
+```json
+{
+  "provider": "android",
+  "url": "http://192.168.1.50:8080",
+  "user": "App 里显示的 Basic 用户名",
+  "password": "App 里显示的 Basic 密码"
+}
+```
+
+4. 重启程序，登录页显示「旧手机短信网关 · 验证码将发送到手机」即为真发；每条短信只花手机卡套餐的钱（多数套餐含免费短信）。
+   ⚠️ 本地模式要求电脑和手机在同一局域网；把系统托管到云服务器后，需要让手机能被电脑访问（例如在内网穿透里给 8080 端口加一条隧道，把 `url` 换成隧道地址）。
 
 配置不全时会自动退回演示模式（验证码显示在页面上），不会报错。
 
