@@ -49,7 +49,10 @@
           登录
         </el-button>
         <div v-if="devCode" class="dev-code">
-          演示验证码：<b>{{ devCode }}</b>（本地演示模式，不真正发短信）
+          演示验证码：<b>{{ devCode }}</b>（未接入短信通道，验证码直接显示）
+        </div>
+        <div v-else-if="smsMode === 'live'" class="dev-code live">
+          短信通道：{{ smsLabel }} · 验证码将发送到手机
         </div>
       </el-form>
 
@@ -63,7 +66,7 @@
 </template>
 
 <script setup lang="ts">
-import { reactive, ref } from 'vue'
+import { onMounted, reactive, ref } from 'vue'
 import { useRouter } from 'vue-router'
 import { ElMessage } from 'element-plus'
 import { useUserStore } from '@/stores/user'
@@ -78,8 +81,17 @@ const loading = ref(false)
 const sending = ref(false)
 const counting = ref(0)
 const devCode = ref('')
+const smsMode = ref<'demo' | 'live'>('demo')
+const smsLabel = ref('')
 const form = reactive({ account: '', password: '', name: '' })
 const codeForm = reactive({ phone: '', code: '' })
+
+onMounted(async () => {
+  try {
+    const s: any = await authApi.smsStatus()
+    if (s?.mode === 'live') { smsMode.value = 'live'; smsLabel.value = s.label || '' }
+  } catch (e) { /* 查询失败按演示模式处理 */ }
+})
 
 function toggle() {
   mode.value = mode.value === 'login' ? 'register' : 'login'
@@ -97,6 +109,7 @@ async function sendCode() {
   if (!/^1[3-9]\d{9}$/.test(codeForm.phone)) return ElMessage.warning('请输入正确的 11 位手机号')
   sending.value = true
   try {
+    devCode.value = ''
     const r: any = await authApi.sendCode(codeForm.phone.trim())
     startCountdown()
     if (r?.devCode) {
@@ -104,7 +117,7 @@ async function sendCode() {
       codeForm.code = r.devCode
       ElMessage.success('演示验证码已填入')
     } else {
-      ElMessage.success('验证码已发送')
+      ElMessage.success('验证码已发送，请查看手机短信')
     }
   } catch (e: any) {
     ElMessage.error(e?.message || '发送失败')
@@ -162,5 +175,6 @@ async function submit() {
 .code-row { display: flex; gap: 8px; width: 100%; }
 .code-row .el-input { flex: 1; }
 .dev-code { margin-top: 12px; padding: 8px 10px; border-radius: 8px; background: rgba(47,107,255,.08); font-size: 13px; color: var(--app-text); }
+.dev-code.live { background: rgba(0,180,90,.10); }
 .tiny { font-size: 12px; }
 </style>

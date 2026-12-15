@@ -18,6 +18,8 @@ data/*.db
 data/*.db-shm
 data/*.db-wal
 data/*.db-journal
+# 短信账号配置（含密码，别提交）
+data/sms.config.json
 
 # 桌面版打包中间产物
 desktop/*.zip

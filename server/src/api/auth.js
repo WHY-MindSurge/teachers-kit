@@ -17,6 +17,14 @@ const PHONE_RE = /^1[3-9]\d{9}$/;
 function randomCode() {
   return String(Math.floor(100000 + Math.random() * 900000));
 }
+function toTime(s) {
+  return new Date(String(s).replace(' ', 'T')).getTime();
+}
+function dayStart() {
+  const d = new Date();
+  const p = n => String(n).padStart(2, '0');
+  return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())} 00:00:00`;
+}
 
 module.exports = (route) => {
   route('POST', '/api/auth/login', ({ body }) => {
@@ -42,26 +50,37 @@ module.exports = (route) => {
     return { token: makeToken(uid), user: { id: uid, account, name, role: 'teacher' } };
   });
 
+  /** 短信通道状态：前端据此决定是否展示「演示验证码」 */
+  route('GET', '/api/auth/sms-status', () => require('../sms').status());
+
   /**
    * 发送手机验证码。
-   * 本地默认「演示模式」：不真正发短信，把验证码返回给页面显示（只适合自己试）。
-   * 接入真实短信网关见 server/src/sms.js 的说明，配置 TK_SMS_PROVIDER 后由网关发送。
+   * - 配好短信通道时真正发送短信（smsbao / ihuyi / aliyun / webhook）
+   * - 没配置时进入「演示模式」，验证码直接返回给页面
+   * 同一手机号 60 秒内只能发一次，每天最多 10 次。
    */
-  route('POST', '/api/auth/send-code', ({ body }) => {
+  route('POST', '/api/auth/send-code', async ({ body }) => {
     const phone = String(body.phone || '').trim();
     if (!PHONE_RE.test(phone)) throw new Error('请输入正确的 11 位手机号');
+    const last = get('SELECT created_at FROM sms_codes WHERE phone = ? ORDER BY created_at DESC LIMIT 1', phone);
+    if (last) {
+      const wait = 60 - Math.floor((Date.now() - toTime(last.created_at)) / 1000);
+      if (wait > 0) throw new Error(`请 ${wait} 秒后再获取验证码`);
+    }
+    const cnt = get('SELECT COUNT(*) AS c FROM sms_codes WHERE phone = ? AND created_at >= ?', phone, dayStart()).c;
+    if (cnt >= 10) throw new Error('该手机号今天获取验证码次数过多，请明天再试');
+
     const code = randomCode();
-    const expireAt = new Date(Date.now() + 10 * 60 * 1000).toISOString();
-    run('DELETE FROM sms_codes WHERE phone = ?', phone);
+    const sms = require('../sms');
+    const st = sms.status();
+    if (st.mode === 'live') await sms.send(phone, code);
+
+    const expireAt = new Date(Date.now() + 5 * 60 * 1000).toISOString();
+    run('DELETE FROM sms_codes WHERE phone = ? AND used = 0', phone);
     run('INSERT INTO sms_codes (id, phone, code, expire_at, created_at) VALUES (?,?,?,?,?)',
       id(), phone, code, expireAt, now());
-    const provider = process.env.TK_SMS_PROVIDER || '';
-    if (provider) {
-      const sms = require('../sms');
-      sms.send(phone, code);
-      return { sent: true, ttl: 600 };
-    }
-    return { devCode: code, ttl: 600, demo: true };
+    if (st.mode === 'live') return { sent: true, ttl: 300, provider: st.label };
+    return { devCode: code, ttl: 300, demo: true };
   });
 
   /** 手机验证码登录：没注册过的手机号自动创建账号（role: teacher / parent） */

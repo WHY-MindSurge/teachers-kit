@@ -1,28 +1,170 @@
 'use strict';
 /**
- * 短信通道（可选）。
+ * 真实短信通道。
  *
- * 本地默认不启短信：验证码直接返回给前端显示，方便自己/演示使用。
- * 想让家长收到真实短信，有两种做法：
- *   1) 自建短信网关 / 用中转服务：设置环境变量
- *        TK_SMS_PROVIDER=webhook
- *        TK_SMS_WEBHOOK_URL=https://你的网关/api/sms
- *      服务器会 POST {"phone":"138...","code":"123456"} 到该地址。
- *   2) 直接接阿里云/腾讯云短信：在 send() 里替换成官方 SDK 调用即可。
+ * 配置来源（后者覆盖前者）：
+ *   data/sms.config.json  ->  { "provider": "smsbao", "user": "...", "password": "...", "sign": "作业统计大师" }
+ *   环境变量              ->  TK_SMS_PROVIDER / TK_SMS_USER / TK_SMS_PASSWORD / TK_SMS_SIGN / ...
+ *
+ * 支持：
+ *   smsbao   短信宝（个人可注册，按条计费）  user + password + sign
+ *   ihuyi    互亿无线                       account + password
+ *   aliyun   阿里云短信                     accessKeyId + accessKeySecret + sign + template
+ *   webhook  自定义网关                     url（POST {"phone","code","content"}）
+ *
+ * 未配置或配置不全时自动退回「演示模式」，验证码直接显示在页面上。
  */
-function send(phone, code) {
-  const provider = process.env.TK_SMS_PROVIDER || '';
-  if (provider === 'webhook') {
-    const url = process.env.TK_SMS_WEBHOOK_URL;
-    if (!url) throw new Error('缺少 TK_SMS_WEBHOOK_URL');
-    fetch(url, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ phone, code })
-    }).catch(e => console.error('[sms] 发送失败', e.message));
-    return true;
-  }
-  throw new Error('短信通道未配置（TK_SMS_PROVIDER=' + provider + '）');
+const crypto = require('node:crypto');
+const fs = require('node:fs');
+const path = require('node:path');
+
+const ROOT = path.resolve(__dirname, '..', '..');
+const LABELS = { smsbao: '短信宝', ihuyi: '互亿无线', aliyun: '阿里云短信', webhook: '自定义网关' };
+
+function configPath() {
+  if (process.env.TK_SMS_CONFIG) return process.env.TK_SMS_CONFIG;
+  if (process.env.TK_DATA_DIR) return path.join(process.env.TK_DATA_DIR, 'sms.config.json');
+  return path.join(ROOT, 'data', 'sms.config.json');
 }
 
-module.exports = { send };
+function readFileConfig() {
+  try {
+    return JSON.parse(fs.readFileSync(configPath(), 'utf8')) || {};
+  } catch (e) {
+    return {};
+  }
+}
+
+function envConfig() {
+  const env = process.env;
+  const out = {};
+  if (env.TK_SMS_PROVIDER) out.provider = env.TK_SMS_PROVIDER;
+  if (env.TK_SMS_USER) out.user = env.TK_SMS_USER;
+  if (env.TK_SMS_PASSWORD) out.password = env.TK_SMS_PASSWORD;
+  if (env.TK_SMS_SIGN) out.sign = env.TK_SMS_SIGN;
+  if (env.TK_SMS_ACCOUNT) out.account = env.TK_SMS_ACCOUNT;
+  if (env.TK_SMS_ACCESS_KEY_ID) out.accessKeyId = env.TK_SMS_ACCESS_KEY_ID;
+  if (env.TK_SMS_ACCESS_KEY_SECRET) out.accessKeySecret = env.TK_SMS_ACCESS_KEY_SECRET;
+  if (env.TK_SMS_TEMPLATE) out.template = env.TK_SMS_TEMPLATE;
+  if (env.TK_SMS_WEBHOOK_URL) out.url = env.TK_SMS_WEBHOOK_URL;
+  return out;
+}
+
+function loadConfig() {
+  const cfg = Object.assign({}, readFileConfig(), envConfig());
+  cfg.provider = String(cfg.provider || '').toLowerCase();
+  return cfg;
+}
+
+function missingFields(cfg) {
+  const need = {
+    smsbao: ['user', 'password'],
+    ihuyi: ['account', 'password'],
+    aliyun: ['accessKeyId', 'accessKeySecret', 'sign', 'template'],
+    webhook: ['url']
+  }[cfg.provider];
+  if (!need) return ['provider'];
+  return need.filter(k => !cfg[k]);
+}
+
+function status() {
+  const cfg = loadConfig();
+  if (!cfg.provider) return { mode: 'demo', reason: '未配置短信通道' };
+  if (!LABELS[cfg.provider]) return { mode: 'demo', provider: cfg.provider, reason: '不支持的短信通道：' + cfg.provider };
+  const miss = missingFields(cfg);
+  if (miss.length) return { mode: 'demo', provider: cfg.provider, label: LABELS[cfg.provider], reason: '缺少配置：' + miss.join('、') };
+  return { mode: 'live', provider: cfg.provider, label: LABELS[cfg.provider] };
+}
+
+async function http(url, init) {
+  let res;
+  try {
+    res = await fetch(url, Object.assign({ signal: AbortSignal.timeout(15000) }, init));
+  } catch (e) {
+    throw new Error('短信网关连接失败：' + (e.cause?.code || e.name || e.message));
+  }
+  return res;
+}
+
+const SMSBAO_ERRORS = {
+  '30': '短信宝密码错误', '40': '短信宝账号不存在', '41': '短信宝余额不足', '42': '短信宝账号已过期',
+  '43': '短信宝 IP 地址限制', '50': '短信内容含有敏感词', '51': '手机号码不正确'
+};
+
+async function sendSmsbao(cfg, phone, content) {
+  const md5 = crypto.createHash('md5').update(cfg.password).digest('hex');
+  const url = 'https://api.smsbao.com/sms?u=' + encodeURIComponent(cfg.user) +
+    '&p=' + md5 + '&m=' + encodeURIComponent(phone) + '&c=' + encodeURIComponent(content);
+  const res = await http(url);
+  const text = (await res.text()).trim();
+  if (text !== '0') throw new Error(SMSBAO_ERRORS[text] || '短信宝发送失败（返回 ' + text + '）');
+}
+
+async function sendIhuyi(cfg, phone, content) {
+  const body = new URLSearchParams({
+    account: cfg.account, password: cfg.password, mobile: phone, content, format: 'json'
+  }).toString();
+  const res = await http('https://106.ihuyi.com/webservice/sms.php?method=Submit', {
+    method: 'POST', headers: { 'Content-Type': 'application/x-www-form-urlencoded' }, body
+  });
+  const text = await res.text();
+  let data = null;
+  try { data = JSON.parse(text); } catch (e) { }
+  if (data && String(data.code) === '2') return;
+  throw new Error('互亿无线发送失败：' + (data && (data.msg || data.code)) || text.slice(0, 80));
+}
+
+function percentEncode(s) {
+  return encodeURIComponent(s).replace(/[!'()*]/g, c => '%' + c.charCodeAt(0).toString(16).toUpperCase());
+}
+
+async function sendAliyun(cfg, phone, code) {
+  const params = {
+    AccessKeyId: cfg.accessKeyId,
+    Action: 'SendSms',
+    Format: 'JSON',
+    PhoneNumbers: phone,
+    RegionId: 'cn-hangzhou',
+    SignName: cfg.sign,
+    SignatureMethod: 'HMAC-SHA1',
+    SignatureNonce: crypto.randomUUID(),
+    SignatureVersion: '1.0',
+    TemplateCode: cfg.template,
+    TemplateParam: JSON.stringify({ code }),
+    Timestamp: new Date().toISOString().replace(/\.\d{3}Z$/, 'Z'),
+    Version: '2017-05-25'
+  };
+  const canonical = Object.keys(params).sort()
+    .map(k => percentEncode(k) + '=' + percentEncode(params[k])).join('&');
+  const stringToSign = 'POST&%2F&' + percentEncode(canonical);
+  const signature = crypto.createHmac('sha1', cfg.accessKeySecret + '&').update(stringToSign).digest('base64');
+  const body = canonical + '&Signature=' + percentEncode(signature);
+  const res = await http('https://dysmsapi.aliyuncs.com/', {
+    method: 'POST', headers: { 'Content-Type': 'application/x-www-form-urlencoded' }, body
+  });
+  const data = await res.json().catch(() => ({}));
+  if (data.Code !== 'OK') throw new Error('阿里云短信发送失败：' + (data.Message || data.Code || res.status));
+}
+
+async function sendWebhook(cfg, phone, code, content) {
+  const res = await http(cfg.url, {
+    method: 'POST', headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ phone, code, content })
+  });
+  if (!res.ok) throw new Error('自定义短信网关返回 ' + res.status);
+}
+
+/** 发送验证码；未配置时抛错（调用方据此退回演示模式） */
+async function send(phone, code) {
+  const st = status();
+  if (st.mode !== 'live') throw new Error('短信通道未配置：' + (st.reason || ''));
+  const cfg = loadConfig();
+  const content = (cfg.sign ? '【' + cfg.sign + '】' : '') + '您的验证码是' + code + '，5分钟内有效，请勿泄露。';
+  if (cfg.provider === 'smsbao') return sendSmsbao(cfg, phone, content);
+  if (cfg.provider === 'ihuyi') return sendIhuyi(cfg, phone, content);
+  if (cfg.provider === 'aliyun') return sendAliyun(cfg, phone, code);
+  if (cfg.provider === 'webhook') return sendWebhook(cfg, phone, code, content);
+  throw new Error('不支持的短信通道：' + cfg.provider);
+}
+
+module.exports = { send, status, loadConfig, configPath };

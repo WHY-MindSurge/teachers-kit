@@ -13,8 +13,8 @@
 
 Windows 安装包见 [Releases](https://github.com/WHY-MindSurge/teachers-kit/releases/latest)：
 
-- `teachers-kit-setup-1.2.0.exe`（label「安装版（推荐）」）：安装到电脑，带桌面快捷方式与卸载项
-- `teachers-kit-portable-1.2.0.exe`（label「便携版（双击即用）」）：双击即用，不写注册表
+- `teachers-kit-setup-1.2.1.exe`（label「安装版（推荐）」）：安装到电脑，带桌面快捷方式与卸载项
+- `teachers-kit-portable-1.2.1.exe`（label「便携版（双击即用）」）：双击即用，不写注册表
 
 演示账号 `demo` / `123456`。数据存放于 `%APPDATA%\作业统计大师\data\teachers-kit.db`，卸载不删数据。
 
@@ -53,10 +53,35 @@ node --no-warnings server/src/index.js
 
 登录页「手机验证码」页签，可选**老师**或**家长**身份：
 
-- 默认是**演示模式**：点「获取验证码」后，验证码会直接显示在页面上（不花钱，适合本机/局域网使用）。
-- 接真实短信：先设置环境变量 `TK_SMS_WEBHOOK_URL`（指向你自己的转发地址），服务端会向它
-  `POST { "phone": "...", "code": "..." }`，由该地址调用短信服务商（阿里云/腾讯云等）。
 - 每个手机号只对应一个角色；不同老师的班级、学生、作业数据完全隔离，互不可见。
+- 同一手机号 60 秒内只能获取一次，每天最多 10 次。
+
+### 接真实短信（推荐「短信宝」）
+
+1. 打开 <https://www.smsbao.com> 注册账号（个人可注册），充少量费用，在后台设置**短信签名**
+2. 复制 `data/sms.config.example.json` 为 `data/sms.config.json`，填入自己的账号：
+
+```json
+{
+  "provider": "smsbao",
+  "user": "短信宝用户名",
+  "password": "短信宝密码",
+  "sign": "作业统计大师"
+}
+```
+
+3. 重启程序，登录页会出现「短信通道：短信宝 · 验证码将发送到手机」，此时点「获取验证码」就是**真发短信**了。
+
+其他通道同样写在 `data/sms.config.json`（或环境变量 `TK_SMS_*`）：
+
+| provider | 需要字段 | 说明 |
+| --- | --- | --- |
+| `smsbao` | user, password, sign | 短信宝，个人可注册、按条计费，最省事 |
+| `ihuyi` | account, password | 互亿无线，注册送测试条数 |
+| `aliyun` | accessKeyId, accessKeySecret, sign, template | 阿里云短信，sign 为签名名称、template 为模板 CODE |
+| `webhook` | url | 你自己的短信网关，服务端会 POST `{"phone","code","content"}` |
+
+配置不全时会自动退回演示模式（验证码显示在页面上），不会报错。
 
 ## 家长端（手机远程查看）
 
