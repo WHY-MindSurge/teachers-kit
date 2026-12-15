@@ -1,0 +1,52 @@
+{
+  "name": "teachers-kit-desktop",
+  "version": "1.1.14",
+  "description": "作业统计大师 · 本地桌面版",
+  "main": "main.js",
+  "author": "teachers-kit",
+  "license": "MIT",
+  "private": true,
+  "scripts": {
+    "start": "electron .",
+    "prep": "node prep.js",
+    "dist": "node prep.js && electron-builder --win portable nsis"
+  },
+  "build": {
+    "appId": "com.mengxin.worktotal",
+    "productName": "作业统计大师",
+    "asar": true,
+    "directories": { "output": "release", "buildResources": "build" },
+    "files": ["main.js", "package.json", "server/**/*"],
+    "extraResources": [
+      { "from": "../app/dist", "to": "web" },
+      { "from": "build/icon.ico", "to": "icon.ico" }
+    ],
+    "win": {
+      "icon": "build/icon.ico",
+      "target": [
+        { "target": "portable", "arch": ["x64"] },
+        { "target": "nsis", "arch": ["x64"] }
+      ]
+    },
+    "portable": {
+      "artifactName": "作业统计大师-${version}-portable.exe"
+    },
+    "nsis": {
+      "oneClick": false,
+      "perMachine": false,
+      "allowToChangeInstallationDirectory": true,
+      "createDesktopShortcut": true,
+      "createStartMenuShortcut": true,
+      "shortcutName": "作业统计大师",
+      "installerIcon": "build/icon.ico",
+      "uninstallerIcon": "build/icon.ico",
+      "installerLanguages": ["zh_CN"],
+      "language": "2052",
+      "artifactName": "作业统计大师-${version}-setup.exe"
+    }
+  },
+  "devDependencies": {
+    "electron": "38.0.0",
+    "electron-builder": "^26.0.12"
+  }
+}

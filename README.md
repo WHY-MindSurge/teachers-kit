@@ -1,0 +1,122 @@
+# 教师工作台（teachers'-kit）
+
+把「作业统计大师」网页端的核心能力**本地化重建**：不依赖云端、数据全部在自己电脑上、源码可自由修改。
+
+- 前端：Vue 3 + Vite + TypeScript + Element Plus + ECharts（`app/`）
+- 后端：Node.js + 内置 SQLite（`server/`），零第三方依赖
+- 数据：`data/teachers-kit.db`（一个文件就是全部数据，复制即备份）
+
+## 快速开始
+
+```powershell
+# 1) 安装前端依赖（只需一次）
+cd app
+npm install
+
+# 2) 构建前端
+npm run build
+
+# 3) 启动（在项目根目录）
+cd ..
+node --no-warnings server/src/index.js
+```
+
+打开 <http://127.0.0.1:8899>，用演示账号 `demo` / `123456` 登录（也可直接注册新账号）。
+
+一键启动（构建 + 启动）：`.\start.ps1`
+
+## 开发模式
+
+```powershell
+# 终端 A：后端
+node --no-warnings server/src/index.js
+
+# 终端 B：前端热更新（自动代理 /api 到 8899）
+cd app
+npm run dev
+```
+
+前端开发地址 <http://127.0.0.1:5173>。
+
+## 已实现功能
+
+| 模块 | 能力 |
+| --- | --- |
+| 账号 | 注册 / 登录 / 改资料 / 改密码，本地令牌 |
+| 首页 | 更新公告、问候与统计、9 项快捷导航、最新作业、快捷笔记、积分变动 |
+| 班级 | 建班、改名、删除、年级学科、邀请老师/家长（6 位邀请码）、加入班级、导入学生、升/降序 |
+| 学生 | 增删改、批量粘贴导入、学号/姓名搜索、分组、批量分组/删除、积分流水 |
+| 作业 | 发布/编辑/删除、分类、科目、状态组、家长可见项、完成率、批量删除、CSV 导出 |
+| 作业详情 | 逐人登记状态/分数/评语、批量套用状态、分数自动计入积分 |
+| 课堂 | 学生卡片、随机点名、批量加减分、班级积分总览 |
+| 行为 | 四分类 67 条预设、自定义行为、加减分、语音播报、排行榜、撤销、导出、日期筛选 |
+| 分析中心 | 分类/科目/状态组/时间筛选、看上月、近三个月、趋势图、分布图、排行、CSV 导出 |
+| 学生码 | 贴纸码 / 试卷码 / 草稿码，真实二维码，整班或指定学生，A4 打印 |
+| 我的 | 资料、密码、主题（浅色/深色）、数据位置说明 |
+| 教程 | 54 篇内置使用说明，可搜索 |
+
+## 目录结构
+
+```
+app/                前端源码（Vue3）
+  src/views/        各页面
+  src/api/          接口封装
+  src/layouts/      主框架（侧边栏/顶栏）
+  dist/             构建产物（后端直接托管）
+server/
+  src/index.js      服务入口（静态托管 + /api 路由）
+  src/db.js         SQLite 建表与查询助手
+  src/api/*.js      各业务模块接口
+desktop/            桌面版外壳（Electron）
+  main.js           主进程：本地服务 + 托盘 + 单实例
+  prep.js           打包前同步 server / 前端产物
+  tools/            启动器、安装程序、卸载程序源码与图标工具
+  build/icon.ico    应用图标
+  release/          应用目录与打包中间产物
+发布/               可直接发给老师使用的安装包
+data/               数据库文件
+_recon/             逆向过程产物（源站截图、接口样本），仅作参考
+```
+
+## 桌面版（安装包）
+
+`发布/` 里有两个 120 MB 左右的 exe，功能完全相同：
+
+- `作业统计大师-安装版-1.1.14.exe`：选择安装位置（默认当前用户目录）、可选桌面快捷方式、
+  注册卸载信息，装完可从桌面/开始菜单启动，卸载走「设置 → 应用」或安装目录的 `uninstall.exe`。
+- `作业统计大师-便携版-1.1.14.exe`：双击即用，首次运行解压到
+  `%LOCALAPPDATA%\TeachersKit`，不写注册表。
+
+两者都**不联网**，数据统一放在 `%APPDATA%\作业统计大师\data\teachers-kit.db`，
+卸载不会删除数据，重装后接着用。窗口关闭后程序驻留托盘（双击图标唤回，右键可退出）。
+
+### 重新打包
+
+```powershell
+cd desktop
+node prep.js                                   # 同步 server 与前端 dist
+# 应用目录 = electron 运行时 + resources/{app,web,icon.ico} + 启动器 exe
+# 1) 修改代码后重新生成 payload.zip，再编译安装包：
+#    csc /target:winexe /win32icon:build\icon.ico ... /resource:release\payload.zip,payload.zip ...
+```
+
+## 与原站的关系
+
+原站「作业统计大师」是 Vben Admin 打包的压缩产物，无法直接改功能；本项目按它的
+页面结构与业务逻辑**重新实现**，因此：
+
+- 不再请求原站接口，断网可用
+- 代码是可读、可改的源码
+- 未包含：微信小程序端、会员充值、第三方工具体系（按需再加）
+
+## 改造建议
+
+- 加拼音首字母搜索：在 `server/src/pinyin.js` 接入汉字转拼音字典即可
+- 加 Excel 导入导出：后端装 `xlsx`，前端上传文件后走 `/api/students/batch`
+- 安卓端：把 `dist` 或本地服务地址套进 Capacitor / WebView 即可复用同一套页面
+
+## 备份与迁移
+
+```powershell
+Copy-Item "$env:APPDATA\作业统计大师\data\teachers-kit.db" "D:\backup\teachers-kit-$(Get-Date -Format yyyyMMdd).db"
+```

@@ -1,0 +1,30 @@
+# 依赖
+node_modules/
+
+# 构建产物
+app/dist/
+desktop/web/
+desktop/server/
+desktop/release/
+
+# 逆向与参考资料（含源站资源，不公开）
+_recon/
+
+# 发布用安装包（通过 Release 分发）
+发布/
+
+# 运行时数据
+data/*.db
+data/*.db-shm
+data/*.db-wal
+data/*.db-journal
+
+# 桌面版打包中间产物
+desktop/*.zip
+desktop/*.tgz
+desktop/tools/*.exe
+
+# 杂项
+*.log
+.DS_Store
+Thumbs.db
