@@ -115,6 +115,10 @@ export const statsApi = {
   }
 }
 
+export const systemApi = {
+  addresses: () => http.get('/api/system/addresses')
+}
+
 export const miscApi = {
   notes: (status = '') => http.get('/api/notes' + (status ? `?status=${status}` : '')),
   addNote: (body: any) => http.post('/api/notes', body),

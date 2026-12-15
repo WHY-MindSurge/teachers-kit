@@ -13,9 +13,9 @@
 
 Windows 安装包见 [Releases](https://github.com/WHY-MindSurge/teachers-kit/releases/latest)：
 
-- `teachers-kit-setup-1.2.2.exe`（label「安装版（推荐）」）：安装到电脑，带桌面快捷方式与卸载项
-- `teachers-kit-portable-1.2.2.exe`（label「便携版（双击即用）」）：双击即用，不写注册表
-- `teachers-kit-android-1.2.2.apk`（label「安卓版」）：手机安装后填一次电脑地址，即可用家长端 / 扫码确认登录
+- `teachers-kit-setup-1.2.3.exe`（label「安装版（推荐）」）：安装到电脑，带桌面快捷方式与卸载项
+- `teachers-kit-portable-1.2.3.exe`（label「便携版（双击即用）」）：双击即用，不写注册表
+- `teachers-kit-android-1.2.3.apk`（label「安卓版」）：手机安装后填一次电脑地址，即可用家长端 / 扫码确认登录
 
 演示账号 `demo` / `123456`。数据存放于 `%APPDATA%\作业统计大师\data\teachers-kit.db`，卸载不删数据。
 
@@ -62,7 +62,7 @@ node --no-warnings server/src/index.js
 
 ### 安卓端
 
-在 Releases 下载 `teachers-kit-android-1.2.2.apk`，安装后第一次打开会要求填「服务器地址」：
+在 Releases 下载 `teachers-kit-android-1.2.3.apk`，安装后第一次打开会要求填「服务器地址」：
 
 - 老师和手机在同一 WiFi：填电脑登录页显示的 `http://192.168.x.x:8899`
 - 公网访问：填 `https://xxx.ngrok-free.app`（见 `start-tunnel.ps1`）

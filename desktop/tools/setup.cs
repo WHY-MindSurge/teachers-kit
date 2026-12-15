@@ -17,7 +17,7 @@ using Microsoft.Win32;
 class Setup
 {
     const string AppName = "作业统计大师";
-    const string Version = "1.2.2";
+    const string Version = "1.2.3";
     const string Launcher = "作业统计大师.exe";
     const string UninstallKey = @"Software\Microsoft\Windows\CurrentVersion\Uninstall\TeachersKit";
 

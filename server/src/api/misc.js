@@ -1,7 +1,32 @@
 'use strict';
 const { all, get, run, id, now } = require('../db');
 
+const os = require('node:os');
+const fsx = require('node:fs');
+const pathx = require('node:path');
+const DATA = process.env.TK_DATA_DIR || pathx.resolve(__dirname, '..', '..', 'data');
+
 module.exports = (route) => {
+  /* 服务地址：局域网可达地址与隧道公网地址（生成手机可扫的二维码） */
+  route('GET', '/api/system/addresses', () => {
+    const port = Number(process.env.TK_PORT) || 8899;
+    const lan = [];
+    const ifs = os.networkInterfaces();
+    for (const name of Object.keys(ifs)) {
+      for (const it of ifs[name] || []) {
+        if (it.family === 'IPv4' && !it.internal) lan.push('http://' + it.address + ':' + port);
+      }
+    }
+    let publicUrl = '';
+    try {
+      const f = pathx.join(DATA, 'public-url.json');
+      if (fsx.existsSync(f)) {
+        const raw = fsx.readFileSync(f, 'utf8').trim();
+        publicUrl = raw.startsWith('{') ? String(JSON.parse(raw).url || '') : raw;
+      }
+    } catch (e) {}
+    return { port, lan, publicUrl: publicUrl.replace(/\/+$/, '') };
+  });
   /* 快捷笔记 */
   route('GET', '/api/notes', ({ user, query }) => {
     const status = query.get('status');

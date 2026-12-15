@@ -27,6 +27,7 @@
           <template v-else>用手机（已登录的家长端/老师端）扫一扫，确认登录</template>
         </p>
         <el-button class="w-full" :loading="qrBusy" @click="refreshQr">刷新二维码</el-button>
+        <p v-if="qrBase && qrBase !== origin" class="muted tiny center">手机扫码地址：{{ qrBase }}</p>
         <p class="muted tiny center">手机第一次用？点「家长激活」，输入邀请码 + 孩子学生码即可</p>
       </div>
 
@@ -104,7 +105,7 @@ import { useRoute, useRouter } from 'vue-router'
 import { ElMessage } from 'element-plus'
 import QRCode from 'qrcode'
 import { useUserStore } from '@/stores/user'
-import { authApi } from '@/api'
+import { authApi, systemApi } from '@/api'
 
 const router = useRouter()
 const route = useRoute()
@@ -124,7 +125,20 @@ const inviteForm = reactive({ inviteCode: '', studentCode: '' })
 
 const qr = reactive({ ticket: '', img: '', status: 'pending' as 'pending' | 'approved' | 'expired' })
 const qrBusy = ref(false)
+const origin = location.origin
+const qrBase = ref('')
 let qrTimer: any = null
+
+async function loadAddresses() {
+  try {
+    const r: any = await systemApi.addresses()
+    const pub = String(r?.publicUrl || '').replace(/\/+$/, '')
+    const lan: string[] = Array.isArray(r?.lan) ? r.lan : []
+    qrBase.value = pub || lan[0] || origin
+  } catch (e) {
+    qrBase.value = origin
+  }
+}
 
 function landing() {
   const redirect = typeof route.query.redirect === 'string' ? route.query.redirect : ''
@@ -140,7 +154,8 @@ async function refreshQr() {
     qr.status = 'pending'
     const r: any = await authApi.qrCreate()
     qr.ticket = r.ticket
-    qr.img = await QRCode.toDataURL(`${location.origin}${location.pathname}#/scan?t=${r.ticket}`, {
+    const base = (qrBase.value || origin).replace(/\/+$/, '')
+    qr.img = await QRCode.toDataURL(`${base}/#/scan?t=${r.ticket}`, {
       width: 240, margin: 1, errorCorrectionLevel: 'M'
     })
     qrTimer = setInterval(pollQr, 2000)
@@ -174,6 +189,7 @@ watch(tab, (t) => {
 })
 
 onMounted(async () => {
+  await loadAddresses()
   refreshQr()
   try {
     const s: any = await authApi.smsStatus()
