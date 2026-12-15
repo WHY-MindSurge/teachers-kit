@@ -32,6 +32,14 @@ export const useUserStore = defineStore('user', {
       await this.loadClasses()
       return data
     },
+    async loginCode(phone: string, code: string, role: 'teacher' | 'parent') {
+      const data = await authApi.loginCode(phone, code, role)
+      this.token = data.token
+      setToken(data.token)
+      this.user = data.user
+      if (data.user?.role !== 'parent') await this.loadClasses()
+      return data
+    },
     async fetchMe() {
       this.user = await authApi.me()
       return this.user

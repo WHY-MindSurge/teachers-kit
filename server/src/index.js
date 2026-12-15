@@ -36,7 +36,7 @@ function auth(req) {
   if (!token) return null;
   const row = get('SELECT user_id FROM tokens WHERE token = ?', token);
   if (!row) return null;
-  return get('SELECT id, account, name, email, school, avatar, created_at FROM users WHERE id = ?', row.user_id);
+  return get('SELECT id, account, name, email, school, avatar, phone, role, created_at FROM users WHERE id = ?', row.user_id);
 }
 
 const MIME = {
@@ -85,6 +85,7 @@ require('./api/behavior')(route);
 require('./api/integral')(route);
 require('./api/stats')(route);
 require('./api/misc')(route);
+require('./api/parent')(route);
 
 const server = http.createServer(async (req, res) => {
   const u = new URL(req.url, 'http://localhost');
@@ -95,7 +96,7 @@ const server = http.createServer(async (req, res) => {
       if (!m) return error(res, '接口不存在', 404);
       const ctx = { req, res, query: u.searchParams, params: m.params, user: null, body: {} };
       if (req.method !== 'GET' && req.method !== 'HEAD') ctx.body = await readJson(req);
-      const needAuth = !/^\/api\/auth\/(login|register)$/.test(pathname);
+      const needAuth = !/^\/api\/auth\/(login|register|send-code|login-code)$/.test(pathname);
       if (needAuth) {
         ctx.user = auth(req);
         if (!ctx.user) return error(res, '登录已过期，请重新登录', 401);
@@ -123,7 +124,7 @@ server.on('error', (e) => {
   throw e;
 });
 
-server.listen(PORT, '127.0.0.1', () => {
+server.listen(PORT, process.env.TK_HOST || '127.0.0.1', () => {
   console.log(`\n  教师工作台已启动 → http://127.0.0.1:${PORT}\n`);
 });
 

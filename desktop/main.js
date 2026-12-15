@@ -7,6 +7,7 @@
  */
 const { app, BrowserWindow, Tray, Menu, nativeImage, shell } = require('electron');
 const path = require('node:path');
+const fs = require('node:fs');
 const net = require('node:net');
 
 app.setAppUserModelId('com.mengxin.worktotal');
@@ -25,13 +26,17 @@ let server = null;
 let quitting = false;
 let port = 0;
 
-const iconPath = () => (app.isPackaged
-  ? path.join(process.resourcesPath, 'icon.ico')
-  : path.join(__dirname, 'build', 'icon.ico'));
+// 打包后资源在 resources/{web,icon.ico}；直接用文件存在与否判断，避免 isPackaged 在某些启动方式下为 false
+const iconPath = () => {
+  const packed = path.join(process.resourcesPath, 'icon.ico');
+  return fs.existsSync(packed) ? packed : path.join(__dirname, 'build', 'icon.ico');
+};
 
-const webDir = () => (app.isPackaged
-  ? path.join(process.resourcesPath, 'web')
-  : path.join(__dirname, '..', 'app', 'dist'));
+const webDir = () => {
+  const packed = path.join(process.resourcesPath, 'web');
+  if (fs.existsSync(path.join(packed, 'index.html'))) return packed;
+  return path.join(__dirname, '..', 'app', 'dist');
+};
 
 function freePort() {
   return new Promise((resolve, reject) => {
@@ -45,8 +50,19 @@ function freePort() {
   });
 }
 
+// 优先用固定端口 8899，方便内网穿透把家长端地址固定到同一端口
+function pickPort() {
+  return new Promise((resolve) => {
+    const s = net.createServer();
+    s.once('error', () => freePort().then(resolve));
+    s.listen(8899, '127.0.0.1', () => {
+      s.close(() => resolve(8899));
+    });
+  });
+}
+
 async function startServer() {
-  port = await freePort();
+  port = await pickPort();
   process.env.PORT = String(port);
   process.env.TK_DATA_DIR = path.join(app.getPath('userData'), 'data');
   process.env.TK_WEB_DIR = webDir();

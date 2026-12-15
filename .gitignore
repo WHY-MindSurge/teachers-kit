@@ -24,6 +24,10 @@ desktop/*.zip
 desktop/*.tgz
 desktop/tools/*.exe
 
+# 内网穿透临时文件（cloudflared 运行时下载）
+tools/cloudflared.exe
+_tunnel-url.txt
+
 # 杂项
 *.log
 .DS_Store

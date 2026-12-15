@@ -3,6 +3,7 @@ import { getToken } from '@/api/http'
 
 const routes = [
   { path: '/login', name: 'login', component: () => import('@/views/Login.vue'), meta: { public: true } },
+  { path: '/parent', name: 'parent', component: () => import('@/views/Parent.vue'), meta: { title: '家长端' } },
   {
     path: '/',
     component: () => import('@/layouts/MainLayout.vue'),

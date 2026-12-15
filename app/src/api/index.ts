@@ -3,9 +3,20 @@ import { http } from './http'
 export const authApi = {
   login: (account: string, password: string) => http.post('/api/auth/login', { account, password }),
   register: (account: string, password: string, name: string) => http.post('/api/auth/register', { account, password, name }),
+  sendCode: (phone: string) => http.post('/api/auth/send-code', { phone }),
+  loginCode: (phone: string, code: string, role: 'teacher' | 'parent') => http.post('/api/auth/login-code', { phone, code, role }),
   me: () => http.get('/api/auth/me'),
   profile: (body: any) => http.put('/api/auth/profile', body),
-  password: (body: any) => http.put('/api/auth/password', body)
+  password: (body: any) => http.put('/api/auth/password', body),
+  logout: () => http.post('/api/auth/logout', {})
+}
+
+export const parentApi = {
+  classStudents: (code: string) => http.get(`/api/parent/class-students?code=${encodeURIComponent(code)}`),
+  bind: (code: string, studentId: string) => http.post('/api/parent/bind', { code, studentId }),
+  children: () => http.get('/api/parent/children'),
+  child: (id: string) => http.get(`/api/parent/students/${id}`),
+  unbind: (id: string) => http.del(`/api/parent/students/${id}`)
 }
 
 export const classApi = {

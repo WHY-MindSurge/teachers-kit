@@ -114,6 +114,23 @@ ensureColumn('classes', 'invite_parent_code', 'TEXT');
 ensureColumn('behaviors', 'category', "TEXT DEFAULT '学习与课堂'");
 db.exec('CREATE INDEX IF NOT EXISTS idx_behavior_class ON behavior_records(class_id);');
 
+/** 手机号 / 角色（家长端） */
+ensureColumn('users', 'phone', 'TEXT');
+ensureColumn('users', 'role', "TEXT DEFAULT 'teacher'");
+db.exec("CREATE UNIQUE INDEX IF NOT EXISTS idx_users_phone ON users(phone) WHERE phone IS NOT NULL AND phone <> '';");
+db.exec(`
+CREATE TABLE IF NOT EXISTS sms_codes (
+  id TEXT PRIMARY KEY, phone TEXT NOT NULL, code TEXT NOT NULL,
+  expire_at TEXT NOT NULL, used INTEGER DEFAULT 0, created_at TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_sms_phone ON sms_codes(phone);
+CREATE TABLE IF NOT EXISTS parent_students (
+  id TEXT PRIMARY KEY, user_id TEXT NOT NULL, student_id TEXT NOT NULL,
+  created_at TEXT NOT NULL
+);
+CREATE UNIQUE INDEX IF NOT EXISTS idx_parent_student ON parent_students(user_id, student_id);
+`);
+
 /** 生成 19 位雪花风格 ID（与原系统风格一致，纯本地） */
 function id() {
   const t = BigInt(Date.now() - 1700000000000);
