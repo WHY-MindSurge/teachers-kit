@@ -1,10 +1,28 @@
-# 教师工作台（teachers'-kit）
+# 作业统计大师 · 本地版（teachers'-kit）
+
+[![Release](https://img.shields.io/github/v/release/WHY-MindSurge/teachers-kit?color=165dff)](https://github.com/WHY-MindSurge/teachers-kit/releases/latest)
 
 把「作业统计大师」网页端的核心能力**本地化重建**：不依赖云端、数据全部在自己电脑上、源码可自由修改。
 
 - 前端：Vue 3 + Vite + TypeScript + Element Plus + ECharts（`app/`）
 - 后端：Node.js + 内置 SQLite（`server/`），零第三方依赖
 - 数据：`data/teachers-kit.db`（一个文件就是全部数据，复制即备份）
+- 桌面端：Electron 外壳 + 托盘常驻，Windows 安装版 / 便携版（`desktop/`）
+
+## 下载
+
+Windows 安装包见 [Releases](https://github.com/WHY-MindSurge/teachers-kit/releases/latest)：
+
+- `作业统计大师-安装版-1.1.14.exe`：安装到电脑，带桌面快捷方式与卸载项
+- `作业统计大师-便携版-1.1.14.exe`：双击即用，不写注册表
+
+演示账号 `demo` / `123456`。数据存放于 `%APPDATA%\作业统计大师\data\teachers-kit.db`，卸载不删数据。
+
+![登录](docs/screenshots/login.png)
+
+| 工作台 | 行为分 | 学生码 |
+| --- | --- | --- |
+| ![工作台](docs/screenshots/workspace.png) | ![行为分](docs/screenshots/behavior.png) | ![学生码](docs/screenshots/stucode.png) |
 
 ## 快速开始
 
