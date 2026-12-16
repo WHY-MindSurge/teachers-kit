@@ -4,7 +4,7 @@ const { all, get, run, id, now } = require('../db');
 const os = require('node:os');
 const fsx = require('node:fs');
 const pathx = require('node:path');
-const DATA = process.env.TK_DATA_DIR || pathx.resolve(__dirname, '..', '..', 'data');
+const DATA = process.env.TK_DATA_DIR || pathx.resolve(__dirname, '..', '..', '..', 'data');
 
 module.exports = (route) => {
   /* 服务地址：局域网可达地址与隧道公网地址（生成手机可扫的二维码） */
@@ -21,7 +21,7 @@ module.exports = (route) => {
     try {
       const f = pathx.join(DATA, 'public-url.json');
       if (fsx.existsSync(f)) {
-        const raw = fsx.readFileSync(f, 'utf8').trim();
+        const raw = fsx.readFileSync(f, 'utf8').replace(/^\uFEFF/, '').trim();
         publicUrl = raw.startsWith('{') ? String(JSON.parse(raw).url || '') : raw;
       }
     } catch (e) {}

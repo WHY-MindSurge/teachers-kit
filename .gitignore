@@ -34,3 +34,7 @@ _tunnel-url.txt
 *.log
 .DS_Store
 Thumbs.db
+_tunnel.pid
+_tunnel.log.err
+data/public-url.json
+tools/

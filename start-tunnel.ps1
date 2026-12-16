@@ -1,16 +1,43 @@
 ﻿# 家长端公网访问：启动本地服务 + 内网穿透隧道
 # 用法：右键「使用 PowerShell 运行」，或 .\start-tunnel.ps1 -Method pinggy|cloudflare|ssh
-param([ValidateSet('auto','pinggy','cloudflare','ssh')]$Method = 'auto')
+param([ValidateSet('auto','ngrok','pinggy','cloudflare','ssh')]$Method = 'auto')
 $ErrorActionPreference = 'Stop'
 $root = Split-Path -Parent $MyInvocation.MyCommand.Path
 $tools = Join-Path $root 'tools'
 $cf = Join-Path $tools 'cloudflared.exe'
+$ngrokExe = Join-Path $tools 'ngrok.exe'
+$ngrokCmd = Get-Command ngrok -ErrorAction SilentlyContinue
+if (-not (Test-Path $ngrokExe) -and $ngrokCmd) { $ngrokExe = $ngrokCmd.Source }
+$ngrokConf = Join-Path $root 'data\tunnel.config.json'
+$ngrokZip = Join-Path $tools 'ngrok.zip'
 $log = Join-Path $root '_tunnel.log'
 $urlFile = Join-Path $root '_tunnel-url.txt'
 $pidFile = Join-Path $root '_tunnel.pid'
 $port = 8899
 
 New-Item -ItemType Directory -Force $tools | Out-Null
+
+function Test-Ngrok {
+  if (-not (Test-Path $ngrokExe)) { return $false }
+  try { & $ngrokExe config check *> $null; return ($LASTEXITCODE -eq 0) } catch { return $false }
+}
+
+function Get-NgrokDomain {
+  if (-not (Test-Path $ngrokConf)) { return '' }
+  try {
+    $j = Get-Content $ngrokConf -Raw | ConvertFrom-Json
+    return [string]$j.domain
+  } catch { return '' }
+}
+
+function Install-Ngrok {
+  Write-Host '正在下载 ngrok（约 25MB，只需一次）...'
+  $ProgressPreference = 'SilentlyContinue'
+  Invoke-WebRequest 'https://bin.equinox.io/c/bNyj1mQVY4c/ngrok-v3-stable-windows-amd64.zip' -OutFile $ngrokZip -UseBasicParsing
+  Expand-Archive -Path $ngrokZip -DestinationPath $tools -Force
+  Remove-Item $ngrokZip -Force -ErrorAction SilentlyContinue
+  if (-not (Test-Path $ngrokExe)) { throw 'ngrok 解压失败' }
+}
 
 function Test-Cloudflared {
   if (-not (Test-Path $cf)) { return $false }
@@ -28,7 +55,8 @@ if (-not $alive) {
 
 # 2) 选隧道方式（auto：有 cloudflared 就用它，否则用 pinggy，都是免费）
 if ($Method -eq 'auto') {
-  if (Test-Cloudflared) { $Method = 'cloudflare' }
+  if (Test-Ngrok) { $Method = 'ngrok' }
+  elseif (Test-Cloudflared) { $Method = 'cloudflare' }
   elseif (Get-Command ssh -ErrorAction SilentlyContinue) { $Method = 'pinggy' }
   else { $Method = 'cloudflare' }
 }
@@ -37,10 +65,33 @@ if (($Method -eq 'pinggy' -or $Method -eq 'ssh') -and -not (Get-Command ssh -Err
   $Method = 'cloudflare'
 }
 
-foreach ($f in @($log, "$log.err", $urlFile)) { if (Test-Path $f) { Remove-Item $f -Force } }
+Get-Process ngrok -ErrorAction SilentlyContinue | Stop-Process -Force -ErrorAction SilentlyContinue
+Start-Sleep -Milliseconds 800
+foreach ($f in @($log, "$log.err", $urlFile)) { if (Test-Path $f) { Remove-Item $f -Force -ErrorAction SilentlyContinue } }
 
 $proc = $null
-if ($Method -eq 'pinggy') {
+if ($Method -eq 'ngrok') {
+  if (-not (Test-Path $ngrokExe)) { Install-Ngrok }
+  if (-not (Test-Ngrok)) {
+    Write-Host 'ngrok 还没配置 authtoken：先运行一次（把 TOKEN 换成自己的）：'
+    Write-Host "  ngrok config add-authtoken TOKEN"
+    exit 1
+  }
+  $domain = Get-NgrokDomain
+  $ngrokArgs = @('http', $port)
+  if ($domain) {
+    Write-Host "使用 ngrok 固定域名 $domain ..."
+    $ngrokArgs += "--domain=$domain"
+  } else {
+    Write-Host 'ngrok 没有固定域名，本次使用临时地址（重启后会变）。'
+    Write-Host '想要固定：dashboard.ngrok.com → Domains → Create Domain，然后写入 data\tunnel.config.json：'
+    Write-Host '  { "domain": "xxxx.ngrok-free.app" }'
+  }
+  $ngrokArgs += '--log=stdout'
+  $proc = Start-Process $ngrokExe -PassThru -WindowStyle Hidden `
+    -ArgumentList $ngrokArgs `
+    -RedirectStandardOutput $log -RedirectStandardError "$log.err"
+} elseif ($Method -eq 'pinggy') {
   Write-Host '使用 pinggy 隧道（免费，无需注册下载；单次连接约 60 分钟后过期）...'
   $proc = Start-Process ssh -PassThru -WindowStyle Hidden `
     -ArgumentList '-p','443','-o','StrictHostKeyChecking=no','-o','ServerAliveInterval=20','-o','ExitOnForwardFailure=yes',"-R0:localhost:$port",'qr@a.pinggy.io' `
@@ -81,7 +132,17 @@ $patterns = @(
   'https://[a-z0-9]+\.localhost\.run'
 )
 $url = $null
-for ($i = 0; $i -lt 120; $i++) {
+if ($Method -eq 'ngrok') {
+  for ($i = 0; $i -lt 120; $i++) {
+    Start-Sleep -Milliseconds 500
+    try {
+      $api = Invoke-RestMethod 'http://127.0.0.1:4040/api/tunnels' -TimeoutSec 2
+      $pu = ($api.tunnels | Where-Object { $_.public_url -like 'https://*' } | Select-Object -First 1).public_url
+      if ($pu) { $url = $pu; break }
+    } catch { }
+  }
+}
+for ($i = 0; ($i -lt 120) -and -not $url; $i++) {
   Start-Sleep -Milliseconds 500
   foreach ($f in @($log, "$log.err")) {
     if ($url -or -not (Test-Path $f)) { continue }
@@ -98,6 +159,10 @@ if (-not $url) {
   exit 1
 }
 Set-Content -Path $urlFile -Value $url -Encoding ascii
+$pubDir = Join-Path $root 'data'
+New-Item -ItemType Directory -Force $pubDir | Out-Null
+$pubJson = (@{ url = $url } | ConvertTo-Json -Compress)
+[System.IO.File]::WriteAllText((Join-Path $pubDir 'public-url.json'), $pubJson, (New-Object System.Text.UTF8Encoding($false)))
 
 Write-Host ''
 Write-Host '家长端地址（发给家长，手机在任何地方都能打开）：' -ForegroundColor Green
