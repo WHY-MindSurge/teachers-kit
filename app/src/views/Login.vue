@@ -8,14 +8,58 @@
       </div>
 
       <el-tabs v-model="tab" class="tabs">
+        <el-tab-pane label="邀请码登录" name="invite" />
         <el-tab-pane label="扫码登录" name="qr" />
-        <el-tab-pane label="密码登录" name="pwd" />
-        <el-tab-pane label="家长激活" name="invite" />
-        <el-tab-pane label="短信" name="code" />
+        <el-tab-pane label="短信登录" name="code" />
       </el-tabs>
 
+      <!-- 邀请码登录 / 账号密码登录（同一页签，默认邀请码） -->
+      <template v-if="tab === 'invite'">
+        <!-- 首次使用：邀请码激活，必须设置密码 -->
+        <el-form v-if="inviteMode === 'code'" :model="inviteForm" label-position="top" @submit.prevent="submitInvite">
+          <el-form-item label="班级家长邀请码">
+            <el-input v-model="inviteForm.inviteCode" maxlength="8" placeholder="老师给的家长邀请码（一次性）" size="large" />
+          </el-form-item>
+          <el-form-item label="孩子的学生码">
+            <el-input v-model="inviteForm.studentCode" maxlength="16" placeholder="学生码（学生码贴纸/家长码页上）" size="large" />
+          </el-form-item>
+          <el-form-item label="手机号（以后登录用）">
+            <el-input v-model="inviteForm.phone" maxlength="11" placeholder="请输入 11 位手机号" size="large" />
+          </el-form-item>
+          <el-form-item label="设置登录密码（至少 6 位）">
+            <el-input v-model="inviteForm.password" type="password" show-password maxlength="32" placeholder="请设置 6-32 位登录密码" size="large" @keyup.enter="submitInvite" />
+          </el-form-item>
+          <el-button type="primary" size="large" class="w-full" :loading="loading" @click="submitInvite">
+            激活并登录
+          </el-button>
+          <p class="muted tiny center">邀请码只能用一次，激活后自动失效；家长请找班主任要新的邀请码</p>
+          <div class="switch-line">
+            <span class="muted tiny">已有账号？</span>
+            <a class="link" @click="inviteMode = 'pwd'">用手机号 / 账号 + 密码登录</a>
+          </div>
+        </el-form>
+
+        <!-- 已有账号：密码登录 -->
+        <el-form v-else :model="form" label-position="top" @submit.prevent="submit">
+          <el-form-item label="手机号 / 账号">
+            <el-input v-model="form.account" placeholder="请输入手机号或账号" size="large" />
+          </el-form-item>
+          <el-form-item label="密码">
+            <el-input v-model="form.password" type="password" show-password placeholder="请输入密码" size="large" @keyup.enter="submit" />
+          </el-form-item>
+          <el-button type="primary" size="large" class="w-full" :loading="loading" @click="submit">
+            登录
+          </el-button>
+          <p class="muted tiny center">账号由老师开通；家长首次使用请用邀请码激活</p>
+          <div class="switch-line">
+            <span class="muted tiny">首次使用？</span>
+            <a class="link" @click="inviteMode = 'code'">用邀请码激活</a>
+          </div>
+        </el-form>
+      </template>
+
       <!-- 扫码登录：手机已登录后扫一扫，电脑直接登录 -->
-      <div v-if="tab === 'qr'" class="qr-pane">
+      <div v-else-if="tab === 'qr'" class="qr-pane">
         <div class="qr-box">
           <img v-if="qr.img" :src="qr.img" alt="登录二维码" class="qr-img" />
           <div v-else class="qr-placeholder">生成中…</div>
@@ -28,35 +72,8 @@
         </p>
         <el-button class="w-full" :loading="qrBusy" @click="refreshQr">刷新二维码</el-button>
         <p v-if="qrBase && qrBase !== origin" class="muted tiny center">手机扫码地址：{{ qrBase }}</p>
-        <p class="muted tiny center">手机第一次用？点「家长激活」，输入邀请码 + 孩子学生码即可</p>
+        <p class="muted tiny center">手机第一次用？点「邀请码登录」，输入邀请码 + 孩子学生码 + 手机号 + 密码即可</p>
       </div>
-
-      <el-form v-else-if="tab === 'pwd'" :model="form" label-position="top" @submit.prevent="submit">
-        <el-form-item label="账号">
-          <el-input v-model="form.account" placeholder="请输入账号" size="large" />
-        </el-form-item>
-        <el-form-item label="密码">
-          <el-input v-model="form.password" type="password" show-password placeholder="请输入密码" size="large" @keyup.enter="submit" />
-        </el-form-item>
-        <el-button type="primary" size="large" class="w-full" :loading="loading" @click="submit">
-          登录
-        </el-button>
-        <p class="muted tiny center">账号由老师开通；家长请用「家长激活」邀请码 + 学生码进入</p>
-      </el-form>
-
-      <!-- 家长激活：邀请码 + 学生码，不需要短信；也是唯一的注册入口 -->
-      <el-form v-else-if="tab === 'invite'" :model="inviteForm" label-position="top" @submit.prevent="submitInvite">
-        <el-form-item label="班级家长邀请码">
-          <el-input v-model="inviteForm.inviteCode" maxlength="8" placeholder="老师给的家长邀请码（必填）" size="large" />
-        </el-form-item>
-        <el-form-item label="孩子的学生码">
-          <el-input v-model="inviteForm.studentCode" maxlength="16" placeholder="学生码（学生码贴纸/家长码页上）" size="large" @keyup.enter="submitInvite" />
-        </el-form-item>
-        <el-button type="primary" size="large" class="w-full" :loading="loading" @click="submitInvite">
-          激活并登录
-        </el-button>
-        <p class="muted tiny center">邀请码和学生码都找班主任要；激活后手机端保持登录，以后电脑端扫二维码即可</p>
-      </el-form>
 
       <!-- 短信验证码（可选，配置短信通道后可用；不能新建账号） -->
       <el-form v-else :model="codeForm" label-position="top" @submit.prevent="submitCode">
@@ -101,7 +118,8 @@ import { authApi, systemApi } from '@/api'
 const router = useRouter()
 const route = useRoute()
 const store = useUserStore()
-const tab = ref<'qr' | 'pwd' | 'invite' | 'code'>('qr')
+const tab = ref<'invite' | 'qr' | 'code'>('invite')
+const inviteMode = ref<'code' | 'pwd'>('code')
 const loading = ref(false)
 const sending = ref(false)
 const counting = ref(0)
@@ -110,7 +128,7 @@ const smsMode = ref<'demo' | 'live'>('demo')
 const smsLabel = ref('')
 const form = reactive({ account: '', password: '' })
 const codeForm = reactive({ phone: '', code: '' })
-const inviteForm = reactive({ inviteCode: '', studentCode: '' })
+const inviteForm = reactive({ inviteCode: '', studentCode: '', phone: '', password: '' })
 
 const qr = reactive({ ticket: '', img: '', status: 'pending' as 'pending' | 'approved' | 'expired' })
 const qrBusy = ref(false)
@@ -179,7 +197,6 @@ watch(tab, (t) => {
 
 onMounted(async () => {
   await loadAddresses()
-  refreshQr()
   try {
     const s: any = await authApi.smsStatus()
     if (s?.mode === 'live') { smsMode.value = 'live'; smsLabel.value = s.label || '' }
@@ -235,10 +252,17 @@ async function submitCode() {
 async function submitInvite() {
   if (!inviteForm.inviteCode.trim()) return ElMessage.warning('请输入老师给的家长邀请码')
   if (!inviteForm.studentCode.trim()) return ElMessage.warning('请输入孩子的学生码')
+  if (!/^1[3-9]\d{9}$/.test(inviteForm.phone)) return ElMessage.warning('请输入正确的 11 位手机号')
+  if (inviteForm.password.length < 6) return ElMessage.warning('请设置至少 6 位的登录密码')
   loading.value = true
   try {
-    const data: any = await store.adopt(await authApi.loginInvite(inviteForm.inviteCode.trim(), inviteForm.studentCode.trim()))
-    ElMessage.success(`已激活：${data?.student?.name || ''}`)
+    const data: any = await store.adopt(await authApi.loginInvite({
+      inviteCode: inviteForm.inviteCode.trim(),
+      studentCode: inviteForm.studentCode.trim(),
+      phone: inviteForm.phone.trim(),
+      password: inviteForm.password
+    }))
+    ElMessage.success(`已激活：${data?.student?.name || ''}，以后请用手机号 + 密码登录`)
     router.push(landing())
   } catch (e: any) {
     ElMessage.error(e?.message || '激活失败')
@@ -248,7 +272,7 @@ async function submitInvite() {
 }
 
 async function submit() {
-  if (!form.account || !form.password) return ElMessage.warning('请输入账号和密码')
+  if (!form.account || !form.password) return ElMessage.warning('请输入手机号/账号和密码')
   loading.value = true
   try {
     await store.login(form.account.trim(), form.password)
@@ -290,4 +314,7 @@ async function submit() {
 .dev-code.live { background: rgba(0,180,90,.10); }
 .tiny { font-size: 12px; }
 .center { text-align: center; margin-top: 10px; }
+.switch-line { margin-top: 12px; text-align: center; }
+.switch-line .link { color: var(--app-primary); font-size: 12px; cursor: pointer; }
+.switch-line .link:hover { text-decoration: underline; }
 </style>

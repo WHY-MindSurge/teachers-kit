@@ -9,7 +9,7 @@ export const authApi = {
   qrCreate: () => http.post('/api/auth/qr-create', {}),
   qrPoll: (ticket: string) => http.get('/api/auth/qr-poll?ticket=' + encodeURIComponent(ticket)),
   qrApprove: (ticket: string) => http.post('/api/auth/qr-approve', { ticket }),
-  loginInvite: (inviteCode: string, studentCode: string) => http.post('/api/auth/login-invite', { inviteCode, studentCode }),
+  loginInvite: (payload: { inviteCode: string; studentCode: string; phone: string; password: string }) => http.post('/api/auth/login-invite', payload),
   me: () => http.get('/api/auth/me'),
   profile: (body: any) => http.put('/api/auth/profile', body),
   password: (body: any) => http.put('/api/auth/password', body),

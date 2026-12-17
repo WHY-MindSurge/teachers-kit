@@ -32,7 +32,7 @@ module.exports = (route) => {
     const password = String(body.password || '');
     if (!account) throw new Error('请输入账号');
     if (!password) throw new Error('请输入密码');
-    const user = get('SELECT * FROM users WHERE account = ?', account);
+    const user = get("SELECT * FROM users WHERE account = ? OR (phone <> '' AND phone = ?)", account, account);
     if (!user || user.password !== hash(password)) throw new Error('账号或密码不正确');
     return { token: makeToken(user.id), user: publicUser(user) };
   });
@@ -148,34 +148,40 @@ module.exports = (route) => {
   });
 
   /**
-   * 家长首次激活（不用短信）：邀请码 + 孩子学生码 → 直接创建/登录家长账号并绑定孩子。
-   * 之后手机端保持登录，电脑端一律扫码登录。
+   * 家长首次激活（不用短信）：邀请码 + 孩子学生码 + 手机号 + 自设密码。
+   * 邀请码一次性：激活成功后立即作废并轮换，旧码不能再用；之后用手机号 + 密码登录。
    */
   route('POST', '/api/auth/login-invite', ({ body }) => {
     const invite = String(body.inviteCode || '').trim().toUpperCase();
     const studentCode = String(body.studentCode || '').trim().toUpperCase();
-    if (!invite) throw new Error('请输入老师给的班级家长邀请码');
+    const phone = String(body.phone || '').trim();
+    const password = String(body.password || '');
+    if (!invite) throw new Error('请输入老师给的家长邀请码');
     if (!studentCode) throw new Error('请输入孩子的学生码');
+    if (!PHONE_RE.test(phone)) throw new Error('请输入正确的 11 位手机号（用于以后登录）');
+    if (password.length < 6) throw new Error('请设置至少 6 位的登录密码');
+    if (password.length > 32) throw new Error('密码最多 32 位');
     const stu = get('SELECT * FROM students WHERE UPPER(code) = ?', studentCode);
     if (!stu) throw new Error('学生码不正确，请在老师那里核对');
     const cls = get('SELECT * FROM classes WHERE id = ?', stu.class_id);
     if (!cls) throw new Error('班级不存在');
     if (String(cls.invite_parent_code || '').toUpperCase() !== invite) {
-      throw new Error('邀请码与该学生不匹配');
+      throw new Error('邀请码无效或已被使用（每个邀请码只能用一次），请向老师要新的邀请码');
     }
     const account = 'p_' + stu.code;
-    let user = get('SELECT * FROM users WHERE account = ?', account);
-    if (!user) {
-      const uid = id();
-      run('INSERT INTO users (id, account, password, name, phone, role, created_at) VALUES (?,?,?,?,?,?,?)',
-        uid, account, hash(crypto.randomUUID()), '家长·' + stu.name, '', 'parent', now());
-      user = get('SELECT * FROM users WHERE id = ?', uid);
+    if (get('SELECT id FROM users WHERE account = ? OR (phone <> \'\' AND phone = ?)', account, phone)) {
+      throw new Error('该学生或手机号已激活，请选「已有账号」用手机号 + 密码登录');
     }
-    if (!get('SELECT id FROM parent_students WHERE user_id = ? AND student_id = ?', user.id, stu.id)) {
-      run('INSERT INTO parent_students (id, user_id, student_id, created_at) VALUES (?,?,?,?)', id(), user.id, stu.id, now());
-    }
+    const uid = id();
+    run('INSERT INTO users (id, account, password, name, phone, role, created_at) VALUES (?,?,?,?,?,?,?)',
+      uid, account, hash(password), '家长·' + stu.name, phone, 'parent', now());
+    run('INSERT INTO parent_students (id, user_id, student_id, created_at) VALUES (?,?,?,?)', id(), uid, stu.id, now());
     run('UPDATE students SET parent_bound = 1 WHERE id = ?', stu.id);
-    return { token: makeToken(user.id), user: publicUser(user), student: { id: stu.id, name: stu.name, className: cls.name } };
+    // 邀请码一次性：用后立即轮换，旧码失效
+    run('UPDATE classes SET invite_parent_code = ? WHERE id = ?',
+      crypto.randomBytes(4).toString('hex').toUpperCase(), cls.id);
+    const user = get('SELECT * FROM users WHERE id = ?', uid);
+    return { token: makeToken(uid), user: publicUser(user), student: { id: stu.id, name: stu.name, className: cls.name } };
   });
 
   route('GET', '/api/auth/me', ({ user }) => user);

@@ -79,7 +79,8 @@
         <div class="invite-class">{{ inviteClass?.name }}</div>
         <div class="muted tiny">{{ inviteType === 'parent' ? '家长邀请码' : '老师邀请码' }}</div>
         <div class="invite-code">{{ inviteType === 'parent' ? invite?.parentCode : invite?.code }}</div>
-        <div class="muted tiny">{{ inviteType === 'parent' ? '家长在小程序里输入该码即可绑定孩子' : '其他老师输入该码加入本班' }}</div>
+        <div class="muted tiny">{{ inviteType === 'parent' ? '家长在登录页「邀请码登录」输入该码 + 学生码 + 手机号 + 自设密码即可激活' : '其他老师输入该码加入本班' }}</div>
+        <div v-if="inviteType === 'parent'" class="muted tiny" style="margin-top: 6px; color: #d03050">⚠ 邀请码一次性：任一位家长激活后自动失效，下一位家长请点「重置邀请码」生成新码</div>
       </div>
       <template #footer>
         <el-button @click="resetInvite">重置邀请码</el-button>
