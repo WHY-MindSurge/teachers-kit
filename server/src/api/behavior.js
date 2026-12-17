@@ -31,14 +31,18 @@ const PRESETS = {
 const ICONS = { positive: '⭐', negative: '⚠️' };
 
 function ensureDefaults(userId) {
-  const n = get('SELECT COUNT(*) AS n FROM behaviors WHERE owner_id = ?', userId).n;
-  if (n > 0) return;
+  const existing = new Set(all('SELECT name FROM behaviors WHERE owner_id = ?', userId).map(r => r.name));
+  const missing = [];
+  for (const [category, items] of Object.entries(PRESETS)) {
+    for (const [name, score] of items) {
+      if (!existing.has(name)) missing.push([category, name, score]);
+    }
+  }
+  if (!missing.length) return;
   tx(() => {
-    for (const [category, items] of Object.entries(PRESETS)) {
-      for (const [name, score] of items) {
-        run('INSERT INTO behaviors (id, owner_id, name, score, type, icon, category, created_at) VALUES (?,?,?,?,?,?,?,?)',
-          id(), userId, name, Math.abs(score), score >= 0 ? 'add' : 'sub', ICONS[score >= 0 ? 'positive' : 'negative'], category, now());
-      }
+    for (const [category, name, score] of missing) {
+      run('INSERT INTO behaviors (id, owner_id, name, score, type, icon, category, created_at) VALUES (?,?,?,?,?,?,?,?)',
+        id(), userId, name, Math.abs(score), score >= 0 ? 'add' : 'sub', ICONS[score >= 0 ? 'positive' : 'negative'], category, now());
     }
   });
 }
@@ -48,8 +52,8 @@ module.exports = (route) => {
     ensureDefaults(user.id);
     const cat = query.get('category');
     const rows = cat
-      ? all('SELECT * FROM behaviors WHERE owner_id = ? AND category = ? ORDER BY type DESC, created_at', user.id, cat)
-      : all('SELECT * FROM behaviors WHERE owner_id = ? ORDER BY category, type DESC, created_at', user.id);
+      ? all('SELECT * FROM behaviors WHERE owner_id = ? AND category = ? ORDER BY created_at', user.id, cat)
+      : all('SELECT * FROM behaviors WHERE owner_id = ? ORDER BY created_at', user.id);
     return rows;
   });
 
@@ -84,6 +88,44 @@ module.exports = (route) => {
     return true;
   });
 
+  /**
+   * 批量导入行为项（「导入」按钮）：
+   * 前端把 Excel/文本解析成 [{name, score}] 传进来，统一挂到当前分类。
+   */
+  route('POST', '/api/behaviors/bulk', ({ user, body }) => {
+    const items = Array.isArray(body.items) ? body.items : [];
+    if (!items.length) throw new Error('没有可导入的行为');
+    const category = String(body.category || '学习与课堂');
+    let n = 0;
+    tx(() => {
+      for (const it of items.slice(0, 300)) {
+        const name = String(it.name || '').trim();
+        if (!name) continue;
+        const score = Math.abs(Number(it.score || 1)) || 1;
+        const type = it.type === 'sub' ? 'sub' : (it.type === 'redeem' ? 'redeem' : 'add');
+        run('INSERT INTO behaviors (id, owner_id, name, score, type, icon, category, created_at) VALUES (?,?,?,?,?,?,?,?)',
+          id(), user.id, name, score, type, type === 'sub' ? '⚠️' : '⭐', category, now());
+        n++;
+      }
+    });
+    return { imported: n };
+  });
+
+  /** 清空某班级/时间范围内的行为流水（不含作业分） */
+  route('POST', '/api/behaviors/clear', ({ user, body }) => {
+    const classId = String(body.classId || '');
+    if (!classId) throw new Error('请先选择班级');
+    const from = body.from ? body.from + ' 00:00:00' : '0000-00-00 00:00:00';
+    const to = body.to ? body.to + ' 23:59:59' : '9999-12-31 23:59:59';
+    tx(() => {
+      run('DELETE FROM behavior_records WHERE owner_id = ? AND class_id = ? AND created_at BETWEEN ? AND ?',
+        user.id, classId, from, to);
+      run("DELETE FROM integral_records WHERE owner_id = ? AND class_id = ? AND source = 'behavior' AND created_at BETWEEN ? AND ?",
+        user.id, classId, from, to);
+    });
+    return true;
+  });
+
   // 给一批学生记一次行为
   route('POST', '/api/behaviors/apply', ({ user, body }) => {
     const classId = String(body.classId || '');
@@ -91,7 +133,7 @@ module.exports = (route) => {
     if (!behavior) throw new Error('行为项不存在');
     const ids = Array.isArray(body.studentIds) ? body.studentIds : [];
     if (!ids.length) throw new Error('请选择学生');
-    const delta = behavior.type === 'sub' ? -behavior.score : behavior.score;
+    const delta = (behavior.type === 'sub' || behavior.type === 'redeem') ? -behavior.score : behavior.score;
     tx(() => {
       for (const sid of ids) {
         const stu = get('SELECT id FROM students WHERE id = ? AND class_id = ?', sid, classId);

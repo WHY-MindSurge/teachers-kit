@@ -38,6 +38,10 @@ module.exports = (route) => {
   });
 
   route('POST', '/api/auth/register', ({ body }) => {
+    // 只允许通过激活注册：公开注册默认关闭（家长用「家长激活」邀请码+学生码创建账号）
+    if (process.env.TK_ALLOW_REGISTER !== '1') {
+      throw new Error('注册已关闭：请用「家长激活」邀请码 + 学生码完成激活，或联系老师开通');
+    }
     const account = String(body.account || '').trim();
     const password = String(body.password || '');
     const name = String(body.name || '').trim() || account;
@@ -62,6 +66,9 @@ module.exports = (route) => {
   route('POST', '/api/auth/send-code', async ({ body }) => {
     const phone = String(body.phone || '').trim();
     if (!PHONE_RE.test(phone)) throw new Error('请输入正确的 11 位手机号');
+    if (!get('SELECT id FROM users WHERE phone = ?', phone)) {
+      throw new Error('该手机号还没激活，请先用「家长激活」邀请码 + 学生码完成激活');
+    }
     const last = get('SELECT created_at FROM sms_codes WHERE phone = ? ORDER BY created_at DESC LIMIT 1', phone);
     if (last) {
       const wait = 60 - Math.floor((Date.now() - toTime(last.created_at)) / 1000);
@@ -83,28 +90,18 @@ module.exports = (route) => {
     return { devCode: code, ttl: 300, demo: true };
   });
 
-  /** 手机验证码登录：没注册过的手机号自动创建账号（role: teacher / parent） */
+  /** 手机验证码登录：只允许已激活账号登录，不再自动创建账号 */
   route('POST', '/api/auth/login-code', ({ body }) => {
     const phone = String(body.phone || '').trim();
     const code = String(body.code || '').trim();
-    const role = body.role === 'parent' ? 'parent' : 'teacher';
     if (!PHONE_RE.test(phone)) throw new Error('请输入正确的 11 位手机号');
     if (!/^\d{6}$/.test(code)) throw new Error('请输入 6 位验证码');
+    const user = get('SELECT * FROM users WHERE phone = ?', phone);
+    if (!user) throw new Error('该手机号还没激活，请先用「家长激活」邀请码 + 学生码完成激活');
     const row = get('SELECT * FROM sms_codes WHERE phone = ? AND code = ? AND used = 0 ORDER BY created_at DESC LIMIT 1', phone, code);
     if (!row) throw new Error('验证码不正确或已失效');
     if (new Date(row.expire_at).getTime() < Date.now()) throw new Error('验证码已过期，请重新获取');
     run('UPDATE sms_codes SET used = 1 WHERE id = ?', row.id);
-
-    let user = get('SELECT * FROM users WHERE phone = ?', phone);
-    if (!user) {
-      const uid = id();
-      const name = (role === 'parent' ? '家长' : '老师') + phone.slice(-4);
-      run('INSERT INTO users (id, account, password, name, phone, role, created_at) VALUES (?,?,?,?,?,?,?)',
-        uid, phone, hash(crypto.randomUUID()), name, phone, role, now());
-      user = get('SELECT * FROM users WHERE id = ?', uid);
-    } else if (role === 'parent' && (user.role || 'teacher') !== 'parent') {
-      // 老师账号也可以用家长身份看孩子，但身份仍保留老师，不覆盖
-    }
     return { token: makeToken(user.id), user: publicUser(user) };
   });
 
@@ -157,12 +154,13 @@ module.exports = (route) => {
   route('POST', '/api/auth/login-invite', ({ body }) => {
     const invite = String(body.inviteCode || '').trim().toUpperCase();
     const studentCode = String(body.studentCode || '').trim().toUpperCase();
+    if (!invite) throw new Error('请输入老师给的班级家长邀请码');
     if (!studentCode) throw new Error('请输入孩子的学生码');
     const stu = get('SELECT * FROM students WHERE UPPER(code) = ?', studentCode);
     if (!stu) throw new Error('学生码不正确，请在老师那里核对');
     const cls = get('SELECT * FROM classes WHERE id = ?', stu.class_id);
     if (!cls) throw new Error('班级不存在');
-    if (invite && String(cls.invite_parent_code || '').toUpperCase() !== invite) {
+    if (String(cls.invite_parent_code || '').toUpperCase() !== invite) {
       throw new Error('邀请码与该学生不匹配');
     }
     const account = 'p_' + stu.code;

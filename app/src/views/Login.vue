@@ -38,18 +38,16 @@
         <el-form-item label="密码">
           <el-input v-model="form.password" type="password" show-password placeholder="请输入密码" size="large" @keyup.enter="submit" />
         </el-form-item>
-        <el-form-item v-if="mode === 'register'" label="姓名">
-          <el-input v-model="form.name" placeholder="请输入姓名" size="large" />
-        </el-form-item>
         <el-button type="primary" size="large" class="w-full" :loading="loading" @click="submit">
-          {{ mode === 'login' ? '登录' : '注册并登录' }}
+          登录
         </el-button>
+        <p class="muted tiny center">账号由老师开通；家长请用「家长激活」邀请码 + 学生码进入</p>
       </el-form>
 
-      <!-- 家长激活：邀请码 + 学生码，不需要短信 -->
+      <!-- 家长激活：邀请码 + 学生码，不需要短信；也是唯一的注册入口 -->
       <el-form v-else-if="tab === 'invite'" :model="inviteForm" label-position="top" @submit.prevent="submitInvite">
-        <el-form-item label="班级家长邀请码（可留空）">
-          <el-input v-model="inviteForm.inviteCode" maxlength="8" placeholder="老师给的家长邀请码" size="large" />
+        <el-form-item label="班级家长邀请码">
+          <el-input v-model="inviteForm.inviteCode" maxlength="8" placeholder="老师给的家长邀请码（必填）" size="large" />
         </el-form-item>
         <el-form-item label="孩子的学生码">
           <el-input v-model="inviteForm.studentCode" maxlength="16" placeholder="学生码（学生码贴纸/家长码页上）" size="large" @keyup.enter="submitInvite" />
@@ -57,17 +55,11 @@
         <el-button type="primary" size="large" class="w-full" :loading="loading" @click="submitInvite">
           激活并登录
         </el-button>
-        <p class="muted tiny center">激活后手机端保持登录，以后电脑端扫二维码即可</p>
+        <p class="muted tiny center">邀请码和学生码都找班主任要；激活后手机端保持登录，以后电脑端扫二维码即可</p>
       </el-form>
 
-      <!-- 短信验证码（可选，配置短信通道后可用） -->
+      <!-- 短信验证码（可选，配置短信通道后可用；不能新建账号） -->
       <el-form v-else :model="codeForm" label-position="top" @submit.prevent="submitCode">
-        <el-form-item label="我是">
-          <el-radio-group v-model="role">
-            <el-radio-button value="teacher">老师</el-radio-button>
-            <el-radio-button value="parent">家长</el-radio-button>
-          </el-radio-group>
-        </el-form-item>
         <el-form-item label="手机号">
           <el-input v-model="codeForm.phone" maxlength="11" placeholder="请输入 11 位手机号" size="large" />
         </el-form-item>
@@ -91,8 +83,7 @@
       </el-form>
 
       <div class="row-between mt16">
-        <el-button v-if="tab === 'pwd'" link type="primary" @click="toggle">{{ mode === 'login' ? '还没有账号？创建账号' : '已有账号？去登录' }}</el-button>
-        <span v-else-if="tab === 'code'" class="muted tiny">没有账号？验证码登录会自动创建</span>
+        <span v-if="tab === 'code'" class="muted tiny">手机号需要先激活才能登录</span>
         <span v-else class="muted tiny">演示账号 demo / 123456</span>
       </div>
     </div>
@@ -111,15 +102,13 @@ const router = useRouter()
 const route = useRoute()
 const store = useUserStore()
 const tab = ref<'qr' | 'pwd' | 'invite' | 'code'>('qr')
-const mode = ref<'login' | 'register'>('login')
-const role = ref<'teacher' | 'parent'>('teacher')
 const loading = ref(false)
 const sending = ref(false)
 const counting = ref(0)
 const devCode = ref('')
 const smsMode = ref<'demo' | 'live'>('demo')
 const smsLabel = ref('')
-const form = reactive({ account: '', password: '', name: '' })
+const form = reactive({ account: '', password: '' })
 const codeForm = reactive({ phone: '', code: '' })
 const inviteForm = reactive({ inviteCode: '', studentCode: '' })
 
@@ -199,10 +188,6 @@ onMounted(async () => {
 
 onBeforeUnmount(() => clearInterval(qrTimer))
 
-function toggle() {
-  mode.value = mode.value === 'login' ? 'register' : 'login'
-}
-
 function startCountdown() {
   counting.value = 60
   const t = setInterval(() => {
@@ -237,10 +222,9 @@ async function submitCode() {
   if (!/^\d{6}$/.test(codeForm.code)) return ElMessage.warning('请输入 6 位验证码')
   loading.value = true
   try {
-    const data: any = await store.loginCode(codeForm.phone.trim(), codeForm.code.trim(), role.value)
+    const data: any = await store.loginCode(codeForm.phone.trim(), codeForm.code.trim(), 'parent')
     ElMessage.success('欢迎回来')
-    if (role.value === 'parent' || data?.user?.role === 'parent') router.push(landing() || '/parent')
-    else router.push('/workspace')
+    router.push(data?.user?.role === 'parent' ? '/parent' : '/workspace')
   } catch (e: any) {
     ElMessage.error(e?.message || '登录失败')
   } finally {
@@ -249,6 +233,7 @@ async function submitCode() {
 }
 
 async function submitInvite() {
+  if (!inviteForm.inviteCode.trim()) return ElMessage.warning('请输入老师给的家长邀请码')
   if (!inviteForm.studentCode.trim()) return ElMessage.warning('请输入孩子的学生码')
   loading.value = true
   try {
@@ -266,8 +251,7 @@ async function submit() {
   if (!form.account || !form.password) return ElMessage.warning('请输入账号和密码')
   loading.value = true
   try {
-    if (mode.value === 'login') await store.login(form.account.trim(), form.password)
-    else await store.register(form.account.trim(), form.password, form.name || form.account)
+    await store.login(form.account.trim(), form.password)
     ElMessage.success('欢迎回来')
     router.push(landing())
   } catch (e: any) {

@@ -38,3 +38,9 @@ _tunnel.pid
 _tunnel.log.err
 data/public-url.json
 tools/
+
+# Android ????
+android/.gradle/
+android/build/
+android/app/build/
+

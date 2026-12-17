@@ -9,13 +9,25 @@
 - 数据：`data/teachers-kit.db`（一个文件就是全部数据，复制即备份）
 - 桌面端：Electron 外壳 + 托盘常驻，Windows 安装版 / 便携版（`desktop/`）
 
+## 在线访问（内网穿透）
+
+老师电脑开着隧道时，手机/平板在任何网络下都能直接打开：
+
+- 老师端（扫码确认登录、家长激活、短信）：<https://lent-stays-knapsack.ngrok-free.dev>
+- 家长端（直接发给家长）：<https://lent-stays-knapsack.ngrok-free.dev/#/parent>
+- 手机扫码地址自动使用这个公网地址，登录页二维码直接可扫
+
+免费版 ngrok 首次打开会出现一次提示页，点「Visit Site」即可（安卓 App 已内置该地址并自动跳过提示页）。
+
 ## 下载
 
 Windows 安装包见 [Releases](https://github.com/WHY-MindSurge/teachers-kit/releases/latest)：
 
-- `teachers-kit-setup-1.2.3.exe`（label「安装版（推荐）」）：安装到电脑，带桌面快捷方式与卸载项
-- `teachers-kit-portable-1.2.3.exe`（label「便携版（双击即用）」）：双击即用，不写注册表
-- `teachers-kit-android-1.2.3.apk`（label「安卓版」）：手机安装后填一次电脑地址，即可用家长端 / 扫码确认登录
+- `teachers-kit-setup-1.3.0.exe`（label「安装版（推荐）」）：安装到电脑，带桌面快捷方式与卸载项
+- `teachers-kit-portable-1.3.0.exe`（label「便携版（双击即用）」）：双击即用，不写注册表
+- `teachers-kit-android-1.3.0.apk`（label「安卓版」）：已内置公网地址，安装打开即用；家长端 / 扫码确认登录 / 学生码都能直接用
+
+**1.3.0 更新**：行为（加减分）页面按原站三栏布局重做（日期统计 + 操作记录、学生卡片、四分类行为库与添加明细/导入/删除）；App 图标与网页版「师」字 Logo 统一；注册入口关闭，只能通过「家长激活」注册；安卓 App 默认内置公网地址并自动跳过 ngrok 提示页。
 
 演示账号 `demo` / `123456`。数据存放于 `%APPDATA%\作业统计大师\data\teachers-kit.db`，卸载不删数据。
 
@@ -62,10 +74,10 @@ node --no-warnings server/src/index.js
 
 ### 安卓端
 
-在 Releases 下载 `teachers-kit-android-1.2.3.apk`，安装后第一次打开会要求填「服务器地址」：
+在 Releases 下载 `teachers-kit-android-1.3.0.apk`，安装后**打开即用**（已内置公网地址 <https://lent-stays-knapsack.ngrok-free.dev>，并自动跳过 ngrok 的 Visit Site 提示页）：
 
-- 老师和手机在同一 WiFi：填电脑登录页显示的 `http://192.168.x.x:8899`
-- 公网访问：填 `https://xxx.ngrok-free.app`（见 `start-tunnel.ps1`）
+- 老师和手机在同一 WiFi 想走局域网：右上角菜单「服务器地址」改成 `http://192.168.x.x:8899`
+- 换 tunnel / 换电脑：同样在菜单里改地址，App 会记住
 
 APK 只是把网页装进全屏浏览器，功能与手机浏览器完全一致；右上角菜单可随时改服务器地址。
 

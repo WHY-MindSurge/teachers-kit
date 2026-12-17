@@ -82,6 +82,8 @@ export const behaviorApi = {
   create: (body: any) => http.post('/api/behaviors', body),
   update: (id: string, body: any) => http.put(`/api/behaviors/${id}`, body),
   remove: (id: string) => http.del(`/api/behaviors/${id}`),
+  bulk: (body: any) => http.post('/api/behaviors/bulk', body),
+  clear: (body: any) => http.post('/api/behaviors/clear', body),
   apply: (body: any) => http.post('/api/behaviors/apply', body),
   records: (classId: string, studentId = '', extra: { category?: string; from?: string; to?: string } = {}) => {
     const q = new URLSearchParams({ classId, studentId })

@@ -1,6 +1,6 @@
 {
   "name": "teachers-kit-desktop",
-  "version": "1.2.3",
+  "version": "1.3.0",
   "description": "作业统计大师 · 本地桌面版",
   "main": "main.js",
   "author": "teachers-kit",
@@ -15,17 +15,40 @@
     "appId": "com.mengxin.worktotal",
     "productName": "作业统计大师",
     "asar": true,
-    "directories": { "output": "release", "buildResources": "build" },
-    "files": ["main.js", "package.json", "server/**/*"],
+    "directories": {
+      "output": "release",
+      "buildResources": "build"
+    },
+    "files": [
+      "main.js",
+      "package.json",
+      "server/**/*"
+    ],
     "extraResources": [
-      { "from": "../app/dist", "to": "web" },
-      { "from": "build/icon.ico", "to": "icon.ico" }
+      {
+        "from": "../app/dist",
+        "to": "web"
+      },
+      {
+        "from": "build/icon.ico",
+        "to": "icon.ico"
+      }
     ],
     "win": {
       "icon": "build/icon.ico",
       "target": [
-        { "target": "portable", "arch": ["x64"] },
-        { "target": "nsis", "arch": ["x64"] }
+        {
+          "target": "portable",
+          "arch": [
+            "x64"
+          ]
+        },
+        {
+          "target": "nsis",
+          "arch": [
+            "x64"
+          ]
+        }
       ]
     },
     "portable": {
@@ -40,7 +63,9 @@
       "shortcutName": "作业统计大师",
       "installerIcon": "build/icon.ico",
       "uninstallerIcon": "build/icon.ico",
-      "installerLanguages": ["zh_CN"],
+      "installerLanguages": [
+        "zh_CN"
+      ],
       "language": "2052",
       "artifactName": "作业统计大师-${version}-setup.exe"
     }

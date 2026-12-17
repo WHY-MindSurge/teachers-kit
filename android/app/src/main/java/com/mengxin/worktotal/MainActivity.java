@@ -16,15 +16,19 @@ import android.webkit.WebViewClient;
 import android.widget.EditText;
 import android.widget.Toast;
 
+import java.util.HashMap;
+import java.util.Map;
+
 /**
  * 作业统计大师 · 安卓端
- * 只是把老师的网页装进一个全屏浏览器：第一屏填一次服务器地址（局域网 http://192.168.x.x:8899
- * 或公网 https://xxx.ngrok-free.app），之后打开就是工作台/家长端。
+ * 内置公网地址，打开即用；如需切换，右上角菜单可改服务器地址。
  */
 public class MainActivity extends Activity {
 
     private static final String PREFS = "teacherskit";
     private static final String KEY_URL = "server_url";
+    /** 内置公网地址（改域名时和桌面端一起发版即可） */
+    private static final String DEFAULT_URL = "https://lent-stays-knapsack.ngrok-free.dev";
 
     private WebView web;
     private long lastBack = 0;
@@ -48,27 +52,49 @@ public class MainActivity extends Activity {
         web.setWebViewClient(new WebViewClient() {
             @Override
             public boolean shouldOverrideUrlLoading(WebView v, WebResourceRequest r) {
-                v.loadUrl(r.getUrl().toString());
-                return true;
+                String u = r.getUrl().toString();
+                if (u.startsWith("http://") || u.startsWith("https://")) {
+                    v.loadUrl(u, ngrokHeaders());
+                    return true;
+                }
+                return false;
+            }
+
+            @Override
+            public void onPageFinished(WebView v, String url) {
+                super.onPageFinished(v, url);
+                // ngrok 免费版首次会拦一层「You are about to visit… / Visit Site」，
+                // WebView 里自动点掉，家长不用手动操作。
+                v.evaluateJavascript(
+                        "(function(){try{" +
+                        "var t=document.body?document.body.innerText:'';" +
+                        "if(!/You are about to visit|ERR_NGROK/i.test(t))return 'skip';" +
+                        "var a=document.querySelectorAll('a,button');" +
+                        "for(var i=0;i<a.length;i++){if(/Visit Site/i.test(a[i].textContent||'')){a[i].click();return 'clicked'}}" +
+                        "return 'none'}catch(e){return 'err'}})()", null);
             }
 
             @Override
             public void onReceivedError(WebView v, WebResourceRequest r, WebResourceError e) {
                 if (r.isForMainFrame()) {
                     Toast.makeText(MainActivity.this,
-                            "连不上服务器，请检查手机和电脑是否同一网络，或点右上角重新填地址",
+                            "连不上服务器：网络不通或隧道已关闭；点右上角「服务器地址」可改成局域网地址",
                             Toast.LENGTH_LONG).show();
                 }
             }
         });
         web.setWebChromeClient(new WebChromeClient());
 
-        String url = prefs().getString(KEY_URL, "");
-        if (url == null || url.isEmpty()) {
-            askServer(null);
-        } else {
-            web.loadUrl(url);
-        }
+        String url = prefs().getString(KEY_URL, DEFAULT_URL);
+        if (url == null || url.isEmpty()) url = DEFAULT_URL;
+        web.loadUrl(url, ngrokHeaders());
+    }
+
+    /** 让请求带上 ngrok 跳过提醒页的头，避免免费版首次访问被拦 */
+    private Map<String, String> ngrokHeaders() {
+        Map<String, String> h = new HashMap<>();
+        h.put("ngrok-skip-browser-warning", "1");
+        return h;
     }
 
     private SharedPreferences prefs() {
@@ -78,14 +104,14 @@ public class MainActivity extends Activity {
     private void askServer(String hint) {
         final EditText input = new EditText(this);
         input.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_URI);
-        input.setHint("http://192.168.1.100:8899");
-        String saved = prefs().getString(KEY_URL, "");
-        if (saved != null && !saved.isEmpty()) input.setText(saved);
+        input.setHint("http://192.168.1.100:8899 或 https://你的域名");
+        String saved = prefs().getString(KEY_URL, DEFAULT_URL);
+        input.setText(saved == null || saved.isEmpty() ? DEFAULT_URL : saved);
         input.setSelectAllOnFocus(true);
 
         new AlertDialog.Builder(this)
-                .setTitle(hint == null ? "连接老师电脑" : hint)
-                .setMessage("在老师电脑上打开「作业统计大师」，登录页会显示局域网地址（192.168.x.x:8899）或公网地址，填到下面。")
+                .setTitle(hint == null ? "服务器地址" : hint)
+                .setMessage("默认已内置公网地址；只有换电脑/换隧道时才需要改。老师电脑登录页会显示局域网地址。")
                 .setView(input)
                 .setCancelable(false)
                 .setPositiveButton("连接", (d, w) -> {
@@ -93,9 +119,9 @@ public class MainActivity extends Activity {
                     if (!u.startsWith("http://") && !u.startsWith("https://")) u = "http://" + u;
                     while (u.endsWith("/")) u = u.substring(0, u.length() - 1);
                     prefs().edit().putString(KEY_URL, u).apply();
-                    web.loadUrl(u);
+                    web.loadUrl(u, ngrokHeaders());
                 })
-                .setNegativeButton("退出", (d, w) -> finish())
+                .setNegativeButton("取消", null)
                 .show();
     }
 

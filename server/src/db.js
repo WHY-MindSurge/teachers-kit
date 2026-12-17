@@ -137,9 +137,10 @@ CREATE UNIQUE INDEX IF NOT EXISTS idx_parent_student ON parent_students(user_id,
 `);
 
 /** 生成 19 位雪花风格 ID（与原系统风格一致，纯本地） */
+let idSeq = 0;
 function id() {
   const t = BigInt(Date.now() - 1700000000000);
-  const r = BigInt(Math.floor(Math.random() * 1000));
+  const r = BigInt(idSeq++ % 1000);
   return String(t * 1000n + r);
 }
 function now() {
