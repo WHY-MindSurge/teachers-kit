@@ -136,6 +136,54 @@ CREATE TABLE IF NOT EXISTS parent_students (
 CREATE UNIQUE INDEX IF NOT EXISTS idx_parent_student ON parent_students(user_id, student_id);
 `);
 
+/**
+ * 多设备同步：行级变更日志（sync_ops）。
+ * 每个业务表上用 SQLite trigger 自动记录 insert/update/delete 的整行快照；
+ * 同步引擎（sync.js）通过 HTTP 把别台设备的 sync_ops 拉过来重放，
+ * 重放时把 sync_flags.apply 置 1，trigger 不再重复记日志，由引擎手动登记 origin 去重。
+ */
+const crypto = require('node:crypto');
+db.exec(`
+CREATE TABLE IF NOT EXISTS sync_meta (k TEXT PRIMARY KEY, v TEXT);
+CREATE TABLE IF NOT EXISTS sync_ops (
+  rev INTEGER PRIMARY KEY AUTOINCREMENT,
+  origin TEXT NOT NULL,
+  origin_rev INTEGER,
+  tbl TEXT NOT NULL,
+  row_id TEXT,
+  op TEXT NOT NULL,
+  data TEXT,
+  ts INTEGER NOT NULL
+);
+CREATE TABLE IF NOT EXISTS sync_rows (tbl TEXT NOT NULL, row_id TEXT NOT NULL, ts INTEGER NOT NULL, PRIMARY KEY (tbl, row_id));
+CREATE TABLE IF NOT EXISTS sync_flags (id INTEGER PRIMARY KEY, apply INTEGER NOT NULL DEFAULT 0);
+CREATE UNIQUE INDEX IF NOT EXISTS idx_sync_dedupe ON sync_ops(origin, origin_rev) WHERE origin_rev IS NOT NULL;
+`);
+db.exec('INSERT OR IGNORE INTO sync_flags (id, apply) VALUES (1, 0);');
+if (!get('SELECT v FROM sync_meta WHERE k = ?', 'device_id')) {
+  run('INSERT INTO sync_meta (k, v) VALUES (?, ?)', 'device_id', crypto.randomUUID());
+}
+const SYNC_TABLES = ['users', 'classes', 'class_teachers', 'student_groups', 'students', 'work_kinds', 'work_subjects',
+  'tag_groups', 'tags', 'works', 'work_checks', 'behaviors', 'behavior_records', 'integral_records', 'notes',
+  'seats', 'schedules', 'announcements', 'parent_students'];
+function pkColOf(t) { return (t === 'seats' || t === 'schedules') ? 'class_id' : 'id'; }
+const TSEXPR = "CAST((julianday('now') - 2440587.5) * 86400000 AS INTEGER)";
+for (const t of SYNC_TABLES) {
+  const pk = pkColOf(t);
+  const cols = db.prepare(`PRAGMA table_info(${t})`).all().map(c => c.name);
+  const newJson = "json_object(" + cols.map(c => `'${c}', NEW."${c}"`).join(', ') + ")";
+  const oldJson = "json_object(" + cols.map(c => `'${c}', OLD."${c}"`).join(', ') + ")";
+  const guard = "WHEN (SELECT COALESCE((SELECT apply FROM sync_flags WHERE id = 1), 0)) = 0";
+  const origin = "(SELECT v FROM sync_meta WHERE k = 'device_id')";
+  const logSql = (rowExpr, op, pkExpr) => `
+    INSERT INTO sync_ops (origin, origin_rev, tbl, row_id, op, data, ts) VALUES (${origin}, NULL, '${t}', CAST(${pkExpr} AS TEXT), '${op}', ${rowExpr}, ${TSEXPR});
+    INSERT INTO sync_rows (tbl, row_id, ts) VALUES ('${t}', CAST(${pkExpr} AS TEXT), ${TSEXPR})
+      ON CONFLICT(tbl, row_id) DO UPDATE SET ts = excluded.ts;`;
+  db.exec(`CREATE TRIGGER IF NOT EXISTS tk_sync_${t}_ins AFTER INSERT ON ${t} ${guard} BEGIN ${logSql(newJson, 'upsert', 'NEW.' + pk)} END;`);
+  db.exec(`CREATE TRIGGER IF NOT EXISTS tk_sync_${t}_upd AFTER UPDATE ON ${t} ${guard} BEGIN ${logSql(newJson, 'upsert', 'NEW.' + pk)} END;`);
+  db.exec(`CREATE TRIGGER IF NOT EXISTS tk_sync_${t}_del AFTER DELETE ON ${t} ${guard} BEGIN ${logSql(oldJson, 'delete', 'OLD.' + pk)} END;`);
+}
+
 /** 生成 19 位雪花风格 ID（与原系统风格一致，纯本地） */
 let idSeq = 0;
 function id() {

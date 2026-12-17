@@ -121,6 +121,14 @@ export const systemApi = {
   addresses: () => http.get('/api/system/addresses')
 }
 
+export const syncApi = {
+  status: () => http.get('/api/sync/status'),
+  setup: (body: any = {}) => http.post('/api/sync/setup', body),
+  join: (key: string) => http.post('/api/sync/join', { key }),
+  off: () => http.post('/api/sync/off'),
+  run: () => http.post('/api/sync/run')
+}
+
 export const miscApi = {
   notes: (status = '') => http.get('/api/notes' + (status ? `?status=${status}` : '')),
   addNote: (body: any) => http.post('/api/notes', body),

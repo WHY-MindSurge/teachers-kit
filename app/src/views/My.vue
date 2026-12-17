@@ -38,6 +38,44 @@
         </div>
 
         <div class="card mt16">
+          <div class="card-title">多设备同步（电脑 / 手机自动接管）</div>
+          <div v-if="sync.status.keySet" class="sync-on">
+            <div class="row">
+              <span class="muted">同步码</span>
+              <b class="sync-key">{{ sync.status.key }}</b>
+              <el-button size="small" @click="copyKey">复制</el-button>
+            </div>
+            <div class="muted tiny" style="line-height: 1.8; margin-top: 6px">
+              在其他设备（另一台电脑）的「我的 → 多设备同步」里点「用同步码加入」，输完这个码即可自动同步；
+              数据保存在每台设备本地，任何一台开着服务都能接管，本机数据版本 {{ sync.status.rev }}。
+            </div>
+            <div v-if="sync.status.peers.length" class="peer-list">
+              <div v-for="p in sync.status.peers" :key="p.deviceId" class="peer">
+                <span :class="['dot', p.online ? 'on' : 'off']"></span>
+                {{ p.deviceId.slice(0, 8) }} · {{ p.ip }}:{{ p.port }} · {{ p.online ? '在线' : '离线' }} · 版本 {{ p.rev }}
+              </div>
+            </div>
+            <div v-else class="muted tiny" style="margin-top: 6px">暂未发现其他设备（同一 Wi-Fi 下打开本应用即会自动发现）</div>
+            <div class="row" style="margin-top: 10px">
+              <el-button size="small" @click="runSync">立即同步</el-button>
+              <el-button size="small" @click="rotateKey">重新生成同步码</el-button>
+              <el-button size="small" @click="offSync">关闭同步</el-button>
+            </div>
+          </div>
+          <div v-else>
+            <div class="muted tiny" style="line-height: 1.8">
+              开启后，本机数据会与同一 Wi-Fi 下使用同一同步码的其他设备自动互相同步；
+              某台设备关闭服务后，另一台开着服务的设备可以直接接管。
+            </div>
+            <div class="row" style="margin-top: 10px">
+              <el-button type="primary" size="small" @click="setupSync">开启同步（本机生成同步码）</el-button>
+              <el-input v-model="joinKey" size="small" placeholder="已在其他设备开启？输入同步码" style="width: 190px" />
+              <el-button size="small" @click="joinSync">用同步码加入</el-button>
+            </div>
+          </div>
+        </div>
+
+        <div class="card mt16">
           <div class="card-title">数据与部署</div>
           <div class="muted" style="line-height: 1.9; font-size: 13px">
             所有数据保存在本机 <code>data/teachers-kit.db</code>（SQLite），不依赖任何云端服务。<br />
@@ -51,14 +89,56 @@
 </template>
 
 <script setup lang="ts">
-import { onMounted, reactive } from 'vue'
-import { ElMessage } from 'element-plus'
-import { authApi } from '@/api'
+import { onBeforeUnmount, onMounted, reactive, ref } from 'vue'
+import { ElMessage, ElMessageBox } from 'element-plus'
+import { authApi, syncApi } from '@/api'
 import { useUserStore } from '@/stores/user'
 
 const store = useUserStore()
 const form = reactive({ name: '', email: '', school: '' })
 const pwd = reactive({ oldPassword: '', newPassword: '' })
+const joinKey = ref('')
+const sync = reactive({ status: { keySet: false, key: '', fp: '', rev: 0, device: '', peers: [] as any[] } })
+let syncTimer: any = null
+
+async function loadSync() {
+  try { sync.status = await syncApi.status() } catch (e) { /* 老版本服务无此接口时忽略 */ }
+}
+async function setupSync() {
+  const r: any = await syncApi.setup({})
+  ElMessage.success(`同步已开启，同步码：${r.key}（其他设备用它加入）`)
+  await loadSync()
+}
+async function rotateKey() {
+  await ElMessageBox.confirm('重新生成后，其他设备需要用新同步码重新加入，确定？', '重新生成同步码', { type: 'warning' })
+  const r: any = await syncApi.setup({ force: true })
+  ElMessage.success(`新同步码：${r.key}`)
+  await loadSync()
+}
+async function offSync() {
+  await ElMessageBox.confirm('关闭后本机不再与其他设备同步（本机数据保留），确定？', '关闭同步', { type: 'warning' })
+  await syncApi.off()
+  ElMessage.success('已关闭同步')
+  await loadSync()
+}
+async function joinSync() {
+  const k = joinKey.value.trim()
+  if (k.length < 4) return ElMessage.warning('请输入其他设备上的同步码')
+  await ElMessageBox.confirm('加入后会清空本机现有数据，并用同步码从其他设备拉取全量数据，确定？', '用同步码加入', { type: 'warning' })
+  await syncApi.join(k)
+  ElMessage.success('已加入同步，正在拉取数据…')
+  joinKey.value = ''
+  setTimeout(() => location.reload(), 1500)
+}
+async function runSync() {
+  await syncApi.run()
+  await loadSync()
+  ElMessage.success('已同步')
+}
+function copyKey() {
+  navigator.clipboard?.writeText(sync.status.key)
+  ElMessage.success('同步码已复制')
+}
 
 async function saveProfile() {
   const u = await authApi.profile(form)
@@ -76,7 +156,10 @@ onMounted(async () => {
   const u = await authApi.me()
   store.user = u
   form.name = u.name || ''; form.email = u.email || ''; form.school = u.school || ''
+  await loadSync()
+  syncTimer = setInterval(loadSync, 4000)
 })
+onBeforeUnmount(() => clearInterval(syncTimer))
 </script>
 
 <style scoped>
@@ -84,4 +167,10 @@ onMounted(async () => {
 .avatar { background: var(--app-primary); font-size: 24px; }
 .pname { font-size: 17px; font-weight: 700; margin-top: 8px; }
 .tiny { font-size: 12px; }
+.sync-key { font-family: ui-monospace, Consolas, monospace; letter-spacing: 2px; font-size: 18px; color: var(--app-primary); }
+.peer-list { margin-top: 8px; border-top: 1px dashed var(--app-border); padding-top: 8px; }
+.peer { font-size: 12px; color: var(--app-muted); padding: 3px 0; display: flex; align-items: center; gap: 6px; }
+.dot { width: 8px; height: 8px; border-radius: 50%; display: inline-block; background: #c0c4cc; }
+.dot.on { background: #18a058; }
+.dot.off { background: #c0c4cc; }
 </style>
