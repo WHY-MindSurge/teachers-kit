@@ -4,7 +4,7 @@ const http = require('node:http');
 const fs = require('node:fs');
 const path = require('node:path');
 const { URL } = require('node:url');
-const { get } = require('./db');
+const { get, initDb } = require('./db');
 const { json, error } = require('./http');
 
 const PORT = Number(process.env.PORT || 8899);
@@ -97,7 +97,7 @@ const server = http.createServer(async (req, res) => {
       if (!m) return error(res, '接口不存在', 404);
       const ctx = { req, res, query: u.searchParams, params: m.params, user: null, body: {} };
       if (req.method !== 'GET' && req.method !== 'HEAD') ctx.body = await readJson(req);
-const needAuth = !(/^\/api\/auth\/(login|register|send-code|login-code|login-invite|sms-status|qr-create|qr-poll)$/.test(pathname) || pathname === '/api/system/addresses' || /^\/api\/(health|sync\/ops)$/.test(pathname));
+const needAuth = !(/^\/api\/auth\/(login|register|register-teacher|send-code|login-code|login-invite|sms-status|qr-create|qr-poll)$/.test(pathname) || pathname === '/api/system/addresses' || /^\/api\/(health|sync\/ops)$/.test(pathname));
       if (needAuth) {
         ctx.user = auth(req);
         if (!ctx.user) return error(res, '登录已过期，请重新登录', 401);
@@ -113,21 +113,28 @@ const needAuth = !(/^\/api\/auth\/(login|register|send-code|login-code|login-inv
   }
 });
 
-require('./seed')();
-
-server.on('error', (e) => {
-  if (e.code === 'EADDRINUSE') {
-    console.log(`\n  端口 ${PORT} 已被占用。`);
-    console.log(`  如果服务本来就在运行，直接打开 http://127.0.0.1:${PORT} 即可；`);
-    console.log(`  否则先关掉占用端口的程序，或用 PORT=8900 node server/src/index.js 换端口启动。\n`);
-    process.exit(0);
-  }
-  throw e;
+initDb().then(startServer).catch((e) => {
+  console.error('[db] 初始化失败', e);
+  process.exit(1);
 });
 
-server.listen(PORT, process.env.TK_HOST || '127.0.0.1', () => {
-  console.log(`\n  教师工作台已启动 → http://127.0.0.1:${PORT}\n`);
-  try { require('./sync').start({ port: PORT }); } catch (e) { console.error('[sync] 启动失败', e.message); }
-});
+function startServer() {
+  require('./seed')();
+
+  server.on('error', (e) => {
+    if (e.code === 'EADDRINUSE') {
+      console.log(`\n  端口 ${PORT} 已被占用。`);
+      console.log(`  如果服务本来就在运行，直接打开 http://127.0.0.1:${PORT} 即可；`);
+      console.log(`  否则先关掉占用端口的程序，或用 PORT=8900 node server/src/index.js 换端口启动。\n`);
+      process.exit(0);
+    }
+    throw e;
+  });
+
+  server.listen(PORT, process.env.TK_HOST || '127.0.0.1', () => {
+    console.log(`\n  教师工作台已启动 → http://127.0.0.1:${PORT}\n`);
+    try { require('./sync').start({ port: PORT }); } catch (e) { console.error('[sync] 启动失败', e.message); }
+  });
+}
 
 module.exports = { server, get port() { return server.address()?.port || PORT; } };

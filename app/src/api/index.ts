@@ -3,6 +3,7 @@ import { http } from './http'
 export const authApi = {
   login: (account: string, password: string) => http.post('/api/auth/login', { account, password }),
   register: (account: string, password: string, name: string) => http.post('/api/auth/register', { account, password, name }),
+  registerTeacher: (account: string, password: string, name: string) => http.post('/api/auth/register-teacher', { account, password, name }),
   sendCode: (phone: string) => http.post('/api/auth/send-code', { phone }),
   smsStatus: () => http.get('/api/auth/sms-status'),
   loginCode: (phone: string, code: string, role: 'teacher' | 'parent') => http.post('/api/auth/login-code', { phone, code, role }),

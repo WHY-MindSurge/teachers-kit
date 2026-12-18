@@ -5,13 +5,43 @@ plugins {
 android {
     namespace 'com.mengxin.worktotal'
     compileSdk 34
+    ndkVersion '26.1.10909125'
 
     defaultConfig {
         applicationId 'com.mengxin.worktotal'
         minSdk 24
         targetSdk 34
-        versionCode 10202
-        versionName '1.2.2'
+        versionCode 10400
+        versionName '1.4.0'
+
+        ndk {
+            abiFilters 'arm64-v8a'
+        }
+        externalNativeBuild {
+            cmake {
+                arguments '-DANDROID_STL=c++_shared'
+            }
+        }
+    }
+
+    externalNativeBuild {
+        cmake {
+            path 'CMakeLists.txt'
+            version '3.22.1'
+        }
+    }
+
+    sourceSets {
+        main {
+            // nodejs-mobile 的 libnode.so 与头文件（CI 下载解压到 app/libnode）
+            jniLibs.srcDirs += ['libnode/bin']
+        }
+    }
+
+    packagingOptions {
+        jniLibs {
+            useLegacyPackaging true
+        }
     }
 
     buildTypes {
@@ -23,5 +53,9 @@ android {
     compileOptions {
         sourceCompatibility JavaVersion.VERSION_17
         targetCompatibility JavaVersion.VERSION_17
+    }
+
+    tasks.withType(JavaCompile).configureEach {
+        options.encoding = 'UTF-8'
     }
 }

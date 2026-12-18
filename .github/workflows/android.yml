@@ -5,6 +5,8 @@ on:
   push:
     paths:
       - 'android/**'
+      - 'server/**'
+      - 'app/**'
       - '.github/workflows/android.yml'
 
 jobs:
@@ -13,10 +15,36 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+
+      - name: Build web dist
+        working-directory: app
+        run: |
+          npm install --no-audit --no-fund
+          node node_modules/vite/bin/vite.js build
+
+      - name: Prepare embedded node project (server + web)
+        run: node android/prep-node.js
+
+      - name: Fetch nodejs-mobile libnode
+        run: |
+          curl -L --retry 3 -o /tmp/nodejs-mobile.zip \
+            https://github.com/nodejs-mobile/nodejs-mobile/releases/download/v18.20.4/nodejs-mobile-v18.20.4-android.zip
+          mkdir -p android/app/libnode
+          unzip -q -o /tmp/nodejs-mobile.zip -d android/app/libnode
+          ls -l android/app/libnode/bin/arm64-v8a/libnode.so
+
       - uses: actions/setup-java@v4
         with:
           distribution: temurin
           java-version: '17'
+
+      - uses: android-actions/setup-android@v3
+
+      - name: Install NDK and CMake
+        run: sdkmanager "ndk;26.1.10909125" "cmake;3.22.1"
 
       - uses: gradle/actions/setup-gradle@v4
         with:

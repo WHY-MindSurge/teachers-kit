@@ -25,6 +25,23 @@ function dayStart() {
   const p = n => String(n).padStart(2, '0');
   return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())} 00:00:00`;
 }
+/** 教师登录后：本机若还没同步码，按教师账号自动生成（同一账号在所有设备得到同一个码，自动互相同步） */
+function ensureAutoSync(user) {
+  if (!user || (user.role || 'teacher') !== 'teacher') return;
+  try {
+    const sync = require('../sync');
+    if (sync.syncKey()) return;
+    const key = 'T' + crypto.createHash('sha1').update('tk-acct$' + user.id).digest('hex').slice(0, 7).toUpperCase();
+    // 全新安装（只有演示账号、没有真实作业）先清空再自动加入，避免把本机演示数据混进同步组
+    const pristine = !get("SELECT 1 AS x FROM users WHERE account <> 'demo' LIMIT 1")
+      && !get('SELECT 1 AS x FROM works LIMIT 1')
+      && (get('SELECT COUNT(*) AS c FROM classes').c <= 1);
+    sync.setKey(key, { wipeLocal: pristine });
+    console.log('  同步：已按教师账号自动开启（' + key + '）' + (pristine ? '，本机为全新安装，已等待从其他设备拉取' : ''));
+  } catch (e) {
+    console.error('[sync] 自动开启失败', e.message);
+  }
+}
 
 module.exports = (route) => {
   route('POST', '/api/auth/login', ({ body }) => {
@@ -34,7 +51,24 @@ module.exports = (route) => {
     if (!password) throw new Error('请输入密码');
     const user = get("SELECT * FROM users WHERE account = ? OR (phone <> '' AND phone = ?)", account, account);
     if (!user || user.password !== hash(password)) throw new Error('账号或密码不正确');
+    ensureAutoSync(user);
     return { token: makeToken(user.id), user: publicUser(user) };
+  });
+
+  /** 教师自助注册（账号 + 密码）；家长仍走「家长激活」邀请码 */
+  route('POST', '/api/auth/register-teacher', ({ body }) => {
+    const account = String(body.account || '').trim();
+    const password = String(body.password || '');
+    const name = String(body.name || '').trim() || account;
+    if (!/^[A-Za-z0-9_]{3,20}$/.test(account)) throw new Error('账号需为 3-20 位字母、数字或下划线');
+    if (password.length < 6) throw new Error('密码至少 6 位');
+    if (get('SELECT id FROM users WHERE account = ?', account)) throw new Error('该账号已被注册');
+    const uid = id();
+    run('INSERT INTO users (id, account, password, name, role, created_at) VALUES (?,?,?,?,?,?)',
+      uid, account, hash(password), name, 'teacher', now());
+    const user = { id: uid, account, password: hash(password), name, role: 'teacher' };
+    ensureAutoSync(user);
+    return { token: makeToken(uid), user: { id: uid, account, name, role: 'teacher' } };
   });
 
   route('POST', '/api/auth/register', ({ body }) => {
@@ -102,6 +136,7 @@ module.exports = (route) => {
     if (!row) throw new Error('验证码不正确或已失效');
     if (new Date(row.expire_at).getTime() < Date.now()) throw new Error('验证码已过期，请重新获取');
     run('UPDATE sms_codes SET used = 1 WHERE id = ?', row.id);
+    ensureAutoSync(user);
     return { token: makeToken(user.id), user: publicUser(user) };
   });
 
@@ -144,6 +179,7 @@ module.exports = (route) => {
     if (row.status !== 'pending') throw new Error('二维码已被使用，请刷新后重试');
     run("UPDATE qr_logins SET status = 'approved', user_id = ?, token = ? WHERE id = ?",
       user.id, makeToken(user.id), row.id);
+    ensureAutoSync(user);
     return { status: 'approved', name: user.name };
   });
 

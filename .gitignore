@@ -44,3 +44,9 @@ android/.gradle/
 android/build/
 android/app/build/
 
+
+# android embedded node runtime
+nodejs-mobile-*.zip
+android/app/libnode/
+android/app/src/main/assets/nodejs-project/
+

@@ -1,9 +1,17 @@
 package com.mengxin.worktotal;
 
+import android.Manifest;
 import android.app.Activity;
 import android.app.AlertDialog;
+import android.content.Context;
+import android.content.Intent;
 import android.content.SharedPreferences;
+import android.content.pm.PackageManager;
+import android.net.Uri;
+import android.os.Build;
 import android.os.Bundle;
+import android.os.PowerManager;
+import android.provider.Settings;
 import android.text.InputType;
 import android.view.Menu;
 import android.view.MenuItem;
@@ -25,16 +33,20 @@ import java.util.Set;
 
 /**
  * 作业统计大师 · 安卓端
- * 打开时先探测「哪台设备在提供服务」（保存的地址 → 上次可用地址 → 内置公网地址），
- * 有一台活着就直接用；全都连不上时显示等待页，每 6 秒自动重试（任一台电脑重新开启服务即可接管）。
- * 右上角菜单可改服务器地址。手机本身不跑服务端（需要完整 Node 运行时），只做客户端自动切换。
+ * 1) 启动即拉起前台服务，把内嵌 Node 服务跑在本机（127.0.0.1:8899），
+ *    本机与其他设备的「教师工作台」数据自动同步（默认同步码）；
+ * 2) 本机服务未就绪时，自动回退到上次可用地址 / 内置公网地址；
+ * 3) 右上角菜单可手动改服务器地址，也能切到别的设备开的服务。
  */
 public class MainActivity extends Activity {
 
     private static final String PREFS = "teacherskit";
     private static final String KEY_URL = "server_url";
     private static final String KEY_LAST_GOOD = "last_good";
-    /** 内置公网地址（改域名时和桌面端一起发版即可） */
+    private static final String KEY_BATTERY = "battery_asked";
+    /** 本机服务地址（手机自己跑的 Node 服务） */
+    private static final String LOCAL_URL = "http://127.0.0.1:8899";
+    /** 内置公网兜底地址（改域名时与桌面端一起发版） */
     private static final String DEFAULT_URL = "https://lent-stays-knapsack.ngrok-free.dev";
 
     private WebView web;
@@ -75,8 +87,6 @@ public class MainActivity extends Activity {
                 if (url != null && url.startsWith("http")) {
                     prefs().edit().putString(KEY_LAST_GOOD, trim(url)).apply();
                 }
-                // ngrok 免费版首次会拦一层「You are about to visit… / Visit Site」，
-                // WebView 里自动点掉，家长不用手动操作。
                 v.evaluateJavascript(
                         "(function(){try{" +
                         "var t=document.body?document.body.innerText:'';" +
@@ -93,14 +103,42 @@ public class MainActivity extends Activity {
         });
         web.setWebChromeClient(new WebChromeClient());
 
+        askPermissionsOnce();
+        // 开启应用即启动内嵌服务（前台服务 + 常驻通知）
+        KitService.start(this);
         probeAndLoad();
     }
 
-    /** 依次探测候选地址，第一台活着的就用；全都不行则显示等待页 */
+    /** 通知权限 + 忽略电池优化（一次），尽量让后台服务活久一点 */
+    private void askPermissionsOnce() {
+        if (Build.VERSION.SDK_INT >= 33
+                && checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) {
+            try { requestPermissions(new String[]{Manifest.permission.POST_NOTIFICATIONS}, 9); } catch (Exception e) { /* 忽略 */ }
+        }
+        if (!prefs().getBoolean(KEY_BATTERY, false)) {
+            prefs().edit().putBoolean(KEY_BATTERY, true).apply();
+            try {
+                PowerManager pm = (PowerManager) getSystemService(Context.POWER_SERVICE);
+                if (pm != null && !pm.isIgnoringBatteryOptimizations(getPackageName())) {
+                    Intent i = new Intent(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS);
+                    i.setData(Uri.parse("package:" + getPackageName()));
+                    startActivity(i);
+                }
+            } catch (Exception e) { /* 部分机型无此页面，忽略 */ }
+        }
+    }
+
+    /** 先等本机服务就绪（最多 20 秒），再依次探测手填/上次可用/内置公网地址 */
     private void probeAndLoad() {
-        final String[] cands = candidates();
         new Thread(() -> {
-            for (String base : cands) {
+            for (int i = 0; i < 40; i++) {
+                if (alive(LOCAL_URL)) {
+                    runOnUiThread(() -> open(LOCAL_URL));
+                    return;
+                }
+                try { Thread.sleep(500); } catch (InterruptedException e) { return; }
+            }
+            for (String base : remoteCandidates()) {
                 if (alive(base)) {
                     runOnUiThread(() -> open(base));
                     return;
@@ -110,12 +148,12 @@ public class MainActivity extends Activity {
         }).start();
     }
 
-    private String[] candidates() {
+    private String[] remoteCandidates() {
         Set<String> set = new LinkedHashSet<>();
         String saved = prefs().getString(KEY_URL, "");
-        if (saved != null && !saved.isEmpty()) set.add(trim(saved));
+        if (saved != null && !saved.isEmpty() && !saved.startsWith(LOCAL_URL)) set.add(trim(saved));
         String last = prefs().getString(KEY_LAST_GOOD, "");
-        if (last != null && !last.isEmpty()) set.add(trim(last));
+        if (last != null && !last.isEmpty() && !last.startsWith(LOCAL_URL)) set.add(trim(last));
         set.add(DEFAULT_URL);
         return set.toArray(new String[0]);
     }
@@ -142,7 +180,7 @@ public class MainActivity extends Activity {
 
     private static String trim(String u) { while (u.endsWith("/")) u = u.substring(0, u.length() - 1); return u; }
 
-    /** 没有任何设备在提供服务：显示等待页，每 6 秒自动重试（任一设备重新开启服务即自动恢复） */
+    /** 本机服务还没起来且远端不通：显示等待页，每 6 秒自动重试 */
     private void showOffline() {
         String html = "<!doctype html><html><head><meta charset='utf-8'>" +
                 "<meta name='viewport' content='width=device-width,initial-scale=1'>" +
@@ -153,16 +191,15 @@ public class MainActivity extends Activity {
                 "button{margin-top:16px;width:100%;padding:12px;border:0;border-radius:10px;background:#2f6bff;color:#fff;font-size:15px}" +
                 "a{display:block;margin-top:10px;color:#2f6bff;font-size:13px;text-decoration:none}" +
                 ".dot{font-size:12px;color:#94a3b8;margin-top:12px}</style></head><body><div class='box'>" +
-                "<h2>没有检测到可用的服务</h2>" +
-                "<p>请在任意一台装了本应用的电脑上打开它（服务会自动运行并互相同步），<br/>或检查网络后重试。</p>" +
+                "<h2>正在启动本机服务…</h2>" +
+                "<p>手机正在准备内嵌服务（首次启动需要几秒）。<br/>也可以点下方按钮重试，或切换到电脑/其他设备的地址。</p>" +
                 "<button onclick=\"location='tk://retry'\">立即重试</button>" +
                 "<a href=\"tk://settings\">修改服务器地址</a>" +
-                "<div class='dot'>每 6 秒自动检测一次…</div></div>" +
+                "<div class='dot'>每 6 秒自动重试一次…</div></div>" +
                 "<script>setTimeout(function(){location='tk://retry'},6000)</script></body></html>";
         web.loadDataWithBaseURL("about:blank", html, "text/html", "utf-8", null);
     }
 
-    /** 让请求带上 ngrok 跳过提醒页的头，避免免费版首次访问被拦 */
     private Map<String, String> ngrokHeaders() {
         Map<String, String> h = new HashMap<>();
         h.put("ngrok-skip-browser-warning", "1");
@@ -177,13 +214,13 @@ public class MainActivity extends Activity {
         final EditText input = new EditText(this);
         input.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_URI);
         input.setHint("http://192.168.1.100:8899 或 https://你的域名");
-        String saved = prefs().getString(KEY_URL, DEFAULT_URL);
-        input.setText(saved == null || saved.isEmpty() ? DEFAULT_URL : saved);
+        String saved = prefs().getString(KEY_URL, LOCAL_URL);
+        input.setText(saved == null || saved.isEmpty() ? LOCAL_URL : saved);
         input.setSelectAllOnFocus(true);
 
         new AlertDialog.Builder(this)
                 .setTitle(hint == null ? "服务器地址" : hint)
-                .setMessage("默认已内置公网地址；只有换电脑/换隧道时才需要改。老师电脑登录页会显示局域网地址。")
+                .setMessage("默认用本机内嵌服务（http://127.0.0.1:8899）；填局域网地址可连电脑上的服务，改回本机地址即可恢复。")
                 .setView(input)
                 .setCancelable(false)
                 .setPositiveButton("连接", (d, w) -> {
@@ -193,7 +230,11 @@ public class MainActivity extends Activity {
                     prefs().edit().putString(KEY_URL, u).apply();
                     web.loadUrl(u, ngrokHeaders());
                 })
-                .setNegativeButton("取消", null)
+                .setNegativeButton("恢复本机", (d, w) -> {
+                    prefs().edit().remove(KEY_URL).apply();
+                    probeAndLoad();
+                })
+                .setNeutralButton("取消", null)
                 .show();
     }
 

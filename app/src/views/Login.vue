@@ -9,6 +9,7 @@
 
       <el-tabs v-model="tab" class="tabs">
         <el-tab-pane label="邀请码登录" name="invite" />
+        <el-tab-pane label="注册教师" name="register" />
         <el-tab-pane label="扫码登录" name="qr" />
         <el-tab-pane label="短信登录" name="code" />
       </el-tabs>
@@ -57,6 +58,26 @@
           </div>
         </el-form>
       </template>
+
+      <!-- 教师账号注册：账号 + 密码 -->
+      <el-form v-else-if="tab === 'register'" :model="regForm" label-position="top" @submit.prevent="submitRegister">
+        <el-form-item label="姓名（选填）">
+          <el-input v-model="regForm.name" maxlength="20" placeholder="如：王老师" size="large" />
+        </el-form-item>
+        <el-form-item label="账号">
+          <el-input v-model="regForm.account" maxlength="20" placeholder="3-20 位字母、数字或下划线" size="large" />
+        </el-form-item>
+        <el-form-item label="密码">
+          <el-input v-model="regForm.password" type="password" show-password maxlength="32" placeholder="请设置 6-32 位登录密码" size="large" @keyup.enter="submitRegister" />
+        </el-form-item>
+        <el-form-item label="确认密码">
+          <el-input v-model="regForm.password2" type="password" show-password maxlength="32" placeholder="再输入一次密码" size="large" @keyup.enter="submitRegister" />
+        </el-form-item>
+        <el-button type="primary" size="large" class="w-full" :loading="loading" @click="submitRegister">
+          注册并登录
+        </el-button>
+        <p class="muted tiny center">注册后登录，应用会自动开启多设备同步</p>
+      </el-form>
 
       <!-- 扫码登录：手机已登录后扫一扫，电脑直接登录 -->
       <div v-else-if="tab === 'qr'" class="qr-pane">
@@ -118,7 +139,7 @@ import { authApi, systemApi } from '@/api'
 const router = useRouter()
 const route = useRoute()
 const store = useUserStore()
-const tab = ref<'invite' | 'qr' | 'code'>('invite')
+const tab = ref<'invite' | 'register' | 'qr' | 'code'>('invite')
 const inviteMode = ref<'code' | 'pwd'>('code')
 const loading = ref(false)
 const sending = ref(false)
@@ -127,6 +148,7 @@ const devCode = ref('')
 const smsMode = ref<'demo' | 'live'>('demo')
 const smsLabel = ref('')
 const form = reactive({ account: '', password: '' })
+const regForm = reactive({ name: '', account: '', password: '', password2: '' })
 const codeForm = reactive({ phone: '', code: '' })
 const inviteForm = reactive({ inviteCode: '', studentCode: '', phone: '', password: '' })
 
@@ -266,6 +288,23 @@ async function submitInvite() {
     router.push(landing())
   } catch (e: any) {
     ElMessage.error(e?.message || '激活失败')
+  } finally {
+    loading.value = false
+  }
+}
+
+async function submitRegister() {
+  if (!/^[A-Za-z0-9_]{3,20}$/.test(regForm.account.trim())) return ElMessage.warning('账号需为 3-20 位字母、数字或下划线')
+  if (regForm.password.length < 6) return ElMessage.warning('密码至少 6 位')
+  if (regForm.password !== regForm.password2) return ElMessage.warning('两次输入的密码不一致')
+  loading.value = true
+  try {
+    const data: any = await authApi.registerTeacher(regForm.account.trim(), regForm.password, regForm.name.trim())
+    await store.adopt(data)
+    ElMessage.success('注册成功，已开启多设备同步')
+    router.push(landing())
+  } catch (e: any) {
+    ElMessage.error(e?.message || '注册失败')
   } finally {
     loading.value = false
   }
