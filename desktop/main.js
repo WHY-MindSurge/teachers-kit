@@ -66,6 +66,8 @@ async function startServer() {
   process.env.PORT = String(port);
   process.env.TK_DATA_DIR = path.join(app.getPath('userData'), 'data');
   process.env.TK_WEB_DIR = webDir();
+  // 监听所有网卡：同一 Wi-Fi 下的手机 / 平板可直接用 http://电脑IP:8899 访问，无需内网穿透
+  process.env.TK_HOST = '0.0.0.0';
   server = require('./server/src/index.js');
   await new Promise((resolve) => {
     if (server.server.listening) return resolve();

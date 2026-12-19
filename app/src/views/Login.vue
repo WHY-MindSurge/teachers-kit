@@ -8,16 +8,39 @@
       </div>
 
       <el-tabs v-model="tab" class="tabs">
-        <el-tab-pane label="邀请码登录" name="invite" />
+        <el-tab-pane label="账号登录" name="login" />
+        <el-tab-pane label="家长激活" name="invite" />
         <el-tab-pane label="注册教师" name="register" />
         <el-tab-pane label="扫码登录" name="qr" />
         <el-tab-pane label="短信登录" name="code" />
       </el-tabs>
 
-      <!-- 邀请码登录 / 账号密码登录（同一页签，默认邀请码） -->
-      <template v-if="tab === 'invite'">
-        <!-- 首次使用：邀请码激活，必须设置密码 -->
-        <el-form v-if="inviteMode === 'code'" :model="inviteForm" label-position="top" @submit.prevent="submitInvite">
+      <!-- 账号密码登录（老师 / 已激活家长通用，默认页签） -->
+      <template v-if="tab === 'login'">
+        <el-form :model="form" label-position="top" @submit.prevent="submit">
+          <el-form-item label="手机号 / 账号">
+            <el-input v-model="form.account" placeholder="老师账号或家长手机号" size="large" />
+          </el-form-item>
+          <el-form-item label="密码">
+            <el-input v-model="form.password" type="password" show-password placeholder="请输入密码" size="large" @keyup.enter="submit" />
+          </el-form-item>
+          <el-button type="primary" size="large" class="w-full" :loading="loading" @click="submit">
+            登录
+          </el-button>
+          <p class="muted tiny center">老师账号直接登录，无需绑定孩子；演示账号 demo / 123456</p>
+          <div class="switch-line">
+            <span class="muted tiny">家长第一次使用？</span>
+            <a class="link" @click="tab = 'invite'">用邀请码激活绑定孩子</a>
+          </div>
+        </el-form>
+      </template>
+
+      <!-- 家长首次激活：邀请码 + 学生码 + 手机号 + 自设密码 -->
+      <template v-else-if="tab === 'invite'">
+        <el-form :model="inviteForm" label-position="top" @submit.prevent="submitInvite">
+          <p class="muted tiny center" style="margin: 0 0 10px">
+            仅家长首次使用需要填写：老师会给「家长邀请码」，孩子有「学生码」。老师登录请回到「账号登录」。
+          </p>
           <el-form-item label="班级家长邀请码">
             <el-input v-model="inviteForm.inviteCode" maxlength="8" placeholder="老师给的家长邀请码（一次性）" size="large" />
           </el-form-item>
@@ -36,25 +59,7 @@
           <p class="muted tiny center">邀请码只能用一次，激活后自动失效；家长请找班主任要新的邀请码</p>
           <div class="switch-line">
             <span class="muted tiny">已有账号？</span>
-            <a class="link" @click="inviteMode = 'pwd'">用手机号 / 账号 + 密码登录</a>
-          </div>
-        </el-form>
-
-        <!-- 已有账号：密码登录 -->
-        <el-form v-else :model="form" label-position="top" @submit.prevent="submit">
-          <el-form-item label="手机号 / 账号">
-            <el-input v-model="form.account" placeholder="请输入手机号或账号" size="large" />
-          </el-form-item>
-          <el-form-item label="密码">
-            <el-input v-model="form.password" type="password" show-password placeholder="请输入密码" size="large" @keyup.enter="submit" />
-          </el-form-item>
-          <el-button type="primary" size="large" class="w-full" :loading="loading" @click="submit">
-            登录
-          </el-button>
-          <p class="muted tiny center">账号由老师开通；家长首次使用请用邀请码激活</p>
-          <div class="switch-line">
-            <span class="muted tiny">首次使用？</span>
-            <a class="link" @click="inviteMode = 'code'">用邀请码激活</a>
+            <a class="link" @click="tab = 'login'">用手机号 / 账号 + 密码登录</a>
           </div>
         </el-form>
       </template>
@@ -93,7 +98,7 @@
         </p>
         <el-button class="w-full" :loading="qrBusy" @click="refreshQr">刷新二维码</el-button>
         <p v-if="qrBase && qrBase !== origin" class="muted tiny center">手机扫码地址：{{ qrBase }}</p>
-        <p class="muted tiny center">手机第一次用？点「邀请码登录」，输入邀请码 + 孩子学生码 + 手机号 + 密码即可</p>
+        <p class="muted tiny center">手机第一次用？点「家长激活」，输入邀请码 + 孩子学生码 + 手机号 + 密码即可</p>
       </div>
 
       <!-- 短信验证码（可选，配置短信通道后可用；不能新建账号） -->
@@ -139,8 +144,7 @@ import { authApi, systemApi } from '@/api'
 const router = useRouter()
 const route = useRoute()
 const store = useUserStore()
-const tab = ref<'invite' | 'register' | 'qr' | 'code'>('invite')
-const inviteMode = ref<'code' | 'pwd'>('code')
+const tab = ref<'login' | 'invite' | 'register' | 'qr' | 'code'>('login')
 const loading = ref(false)
 const sending = ref(false)
 const counting = ref(0)

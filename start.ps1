@@ -18,5 +18,6 @@ if (-not (Test-Path "app\dist\index.html")) {
   Push-Location app; npm run build; Pop-Location
 }
 
-Write-Host "启动服务 → http://127.0.0.1:8899  （Ctrl+C 停止）" -ForegroundColor Green
+$env:TK_HOST = '0.0.0.0'
+Write-Host "启动服务 → http://127.0.0.1:8899  （同一 Wi-Fi 的手机可用 http://本机IP:8899 访问；Ctrl+C 停止）" -ForegroundColor Green
 node --no-warnings server/src/index.js

@@ -9,7 +9,7 @@ const { json, error } = require('./http');
 
 const PORT = Number(process.env.PORT || 8899);
 const ROOT = path.resolve(__dirname, '..', '..');
-const DIST = process.env.TK_WEB_DIR || path.join(ROOT, 'app', 'dist');
+const DIST = path.resolve(process.env.TK_WEB_DIR || path.join(ROOT, 'app', 'dist'));
 
 const routes = [];
 function route(method, pattern, handler) {
@@ -48,9 +48,10 @@ const MIME = {
 };
 
 function serveStatic(req, res, pathname) {
-  const rel = pathname === '/' ? '/index.html' : decodeURIComponent(pathname);
-  let file = path.normalize(path.join(DIST, rel));
-  if (!file.startsWith(DIST)) return error(res, 'forbidden', 403);
+  const base = DIST;
+  const rel = pathname === '/' ? 'index.html' : decodeURIComponent(pathname).replace(/^[/\\]+/, '');
+  let file = path.resolve(base, rel);
+  if (file !== base && !file.startsWith(base + path.sep)) return error(res, 'forbidden', 403);
   if (!fs.existsSync(file) || fs.statSync(file).isDirectory()) {
     const idx = path.join(DIST, 'index.html');
     if (fs.existsSync(idx)) return send(res, 200, 'text/html; charset=utf-8', fs.readFileSync(idx));

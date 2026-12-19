@@ -76,6 +76,29 @@
         </div>
 
         <div class="card mt16">
+          <div class="card-title">访问地址（同一 Wi-Fi 直接访问，无需内网穿透）</div>
+          <div v-if="addr.lan.length">
+            <div v-for="u in addr.lan" :key="u" class="row addr-line">
+              <span class="muted tiny">局域网</span>
+              <code class="addr">{{ u }}</code>
+              <el-button size="small" @click="copy(u)">复制</el-button>
+            </div>
+            <div class="muted tiny" style="line-height: 1.8; margin-top: 6px">
+              手机/平板连接同一个 Wi-Fi 后，浏览器打开上面的地址即可；本应用手机端在「服务器地址」里填它也能直连电脑。
+            </div>
+          </div>
+          <div v-else class="muted tiny">未检测到局域网地址：请确认电脑已连接 Wi-Fi 或网线。</div>
+          <div v-if="addr.publicUrl" class="row addr-line" style="margin-top: 8px">
+            <span class="muted tiny">公网</span>
+            <code class="addr">{{ addr.publicUrl }}</code>
+            <el-button size="small" @click="copy(addr.publicUrl)">复制</el-button>
+          </div>
+          <div class="muted tiny" style="line-height: 1.8; margin-top: 6px">
+            跨网络（不同 Wi-Fi/4G）才需要公网地址或内网穿透；同一 Wi-Fi 下不需要 ngrok。
+          </div>
+        </div>
+
+        <div class="card mt16">
           <div class="card-title">数据与部署</div>
           <div class="muted" style="line-height: 1.9; font-size: 13px">
             所有数据保存在本机 <code>data/teachers-kit.db</code>（SQLite），不依赖任何云端服务。<br />
@@ -91,15 +114,28 @@
 <script setup lang="ts">
 import { onBeforeUnmount, onMounted, reactive, ref } from 'vue'
 import { ElMessage, ElMessageBox } from 'element-plus'
-import { authApi, syncApi } from '@/api'
+import { authApi, syncApi, systemApi } from '@/api'
 import { useUserStore } from '@/stores/user'
 
 const store = useUserStore()
 const form = reactive({ name: '', email: '', school: '' })
 const pwd = reactive({ oldPassword: '', newPassword: '' })
 const joinKey = ref('')
+const addr = reactive({ lan: [] as string[], publicUrl: '' })
 const sync = reactive({ status: { keySet: false, key: '', fp: '', rev: 0, device: '', peers: [] as any[] } })
 let syncTimer: any = null
+
+async function loadAddresses() {
+  try {
+    const r: any = await systemApi.addresses()
+    addr.lan = Array.isArray(r?.lan) ? r.lan : []
+    addr.publicUrl = String(r?.publicUrl || '')
+  } catch (e) { /* 忽略 */ }
+}
+function copy(text: string) {
+  navigator.clipboard?.writeText(text)
+  ElMessage.success('已复制：' + text)
+}
 
 async function loadSync() {
   try { sync.status = await syncApi.status() } catch (e) { /* 老版本服务无此接口时忽略 */ }
@@ -156,6 +192,7 @@ onMounted(async () => {
   const u = await authApi.me()
   store.user = u
   form.name = u.name || ''; form.email = u.email || ''; form.school = u.school || ''
+  await loadAddresses()
   await loadSync()
   syncTimer = setInterval(loadSync, 4000)
 })
@@ -168,6 +205,8 @@ onBeforeUnmount(() => clearInterval(syncTimer))
 .pname { font-size: 17px; font-weight: 700; margin-top: 8px; }
 .tiny { font-size: 12px; }
 .sync-key { font-family: ui-monospace, Consolas, monospace; letter-spacing: 2px; font-size: 18px; color: var(--app-primary); }
+.addr-line { gap: 8px; margin: 4px 0; }
+.addr { font-family: ui-monospace, Consolas, monospace; font-size: 13px; color: var(--app-primary); }
 .peer-list { margin-top: 8px; border-top: 1px dashed var(--app-border); padding-top: 8px; }
 .peer { font-size: 12px; color: var(--app-muted); padding: 3px 0; display: flex; align-items: center; gap: 6px; }
 .dot { width: 8px; height: 8px; border-radius: 50%; display: inline-block; background: #c0c4cc; }

@@ -94,6 +94,13 @@ public class MainActivity extends Activity {
                         "var a=document.querySelectorAll('a,button');" +
                         "for(var i=0;i<a.length;i++){if(/Visit Site/i.test(a[i].textContent||'')){a[i].click();return 'clicked'}}" +
                         "return 'none'}catch(e){return 'err'}})()", null);
+                // 旧版 WebView 不支持新语法时页面会白屏：检测空 body 并给出提示
+                v.evaluateJavascript(
+                        "(function(){setTimeout(function(){try{" +
+                        "var b=document.body;if(b&&b.innerText.trim()===''){" +
+                        "var d=document.createElement('div');d.style='position:fixed;left:0;top:0;right:0;bottom:0;z-index:99999;background:#f5f7fb;padding:24px;font:14px/1.7 sans-serif;color:#1f2d3d';" +
+                        "d.innerHTML='<b>页面脚本未能运行</b><br/><br/>可能是系统 WebView 版本过旧。请在应用商店更新「Android System WebView」，或用 Chrome 浏览器打开本地址。';" +
+                        "b.appendChild(d);}}catch(e){}},2500)})()", null);
             }
 
             @Override
@@ -101,7 +108,14 @@ public class MainActivity extends Activity {
                 if (r.isForMainFrame()) showOffline();
             }
         });
-        web.setWebChromeClient(new WebChromeClient());
+        web.setWebChromeClient(new WebChromeClient() {
+            @Override
+            public boolean onConsoleMessage(android.webkit.ConsoleMessage msg) {
+                android.util.Log.d("TKWEB", msg.message() + " @" + msg.sourceId() + ":" + msg.lineNumber());
+                return true;
+            }
+        });
+        WebView.setWebContentsDebuggingEnabled(true);
 
         askPermissionsOnce();
         // 开启应用即启动内嵌服务（前台服务 + 常驻通知）
@@ -193,6 +207,7 @@ public class MainActivity extends Activity {
                 ".dot{font-size:12px;color:#94a3b8;margin-top:12px}</style></head><body><div class='box'>" +
                 "<h2>正在启动本机服务…</h2>" +
                 "<p>手机正在准备内嵌服务（首次启动需要几秒）。<br/>也可以点下方按钮重试，或切换到电脑/其他设备的地址。</p>" +
+                "<p style='font-size:12px'>连电脑：电脑端启动后，在右上角菜单「服务器地址」填 <b>http://电脑IP:8899</b>（同一 Wi-Fi，电脑端「我的」页可看到局域网地址）。</p>" +
                 "<button onclick=\"location='tk://retry'\">立即重试</button>" +
                 "<a href=\"tk://settings\">修改服务器地址</a>" +
                 "<div class='dot'>每 6 秒自动重试一次…</div></div>" +

@@ -16,6 +16,7 @@ $pidFile = Join-Path $root '_tunnel.pid'
 $port = 8899
 
 New-Item -ItemType Directory -Force $tools | Out-Null
+$env:TK_HOST = '0.0.0.0'
 
 function Test-Ngrok {
   if (-not (Test-Path $ngrokExe)) { return $false }

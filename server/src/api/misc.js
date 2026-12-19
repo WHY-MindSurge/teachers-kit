@@ -9,7 +9,7 @@ const DATA = process.env.TK_DATA_DIR || pathx.resolve(__dirname, '..', '..', '..
 module.exports = (route) => {
   /* 服务地址：局域网可达地址与隧道公网地址（生成手机可扫的二维码） */
   route('GET', '/api/system/addresses', () => {
-    const port = Number(process.env.TK_PORT) || 8899;
+    const port = Number(process.env.PORT || process.env.TK_PORT) || 8899;
     const lan = [];
     const ifs = os.networkInterfaces();
     for (const name of Object.keys(ifs)) {
