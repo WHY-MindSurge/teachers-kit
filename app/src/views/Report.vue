@@ -33,7 +33,7 @@
         <el-table :data="report.ranking || []" height="300" size="small">
           <el-table-column type="index" label="#" width="50" />
           <el-table-column prop="code" label="学号" width="90" />
-          <el-table-column prop="name" label="姓名" />
+          <el-table-column prop="name" label="姓名" :min-width="nameWidth" />
           <el-table-column label="积分" width="90">
             <template #default="{ row }">
               <span :class="row.total >= 0 ? 'plus' : 'minus'">{{ row.total }}</span>
@@ -82,8 +82,9 @@
 </template>
 
 <script setup lang="ts">
-import { onMounted, ref, nextTick, onBeforeUnmount } from 'vue'
+import { onMounted, ref, nextTick, onBeforeUnmount, computed } from 'vue'
 import * as echarts from 'echarts'
+import { ElMessage } from 'element-plus'
 import { statsApi, workApi } from '@/api'
 import { useUserStore } from '@/stores/user'
 
@@ -98,6 +99,12 @@ const trendEl = ref<HTMLElement>()
 const pieEl = ref<HTMLElement>()
 const barEl = ref<HTMLElement>()
 let charts: echarts.ECharts[] = []
+// 学生名列宽随最长姓名自适应，完整显示不截断
+const nameWidth = computed(() => {
+  const names = (report.value.ranking || []).map((x: any) => String(x.name || ''))
+  const maxLen = names.reduce((m: number, n: string) => Math.max(m, n.length), 4)
+  return Math.min(360, Math.max(90, maxLen * 18 + 24))
+})
 
 function render() {
   const r = report.value
@@ -165,16 +172,27 @@ function quickRange(months: number) {
   range.value = [fmt(start), fmt(end)]
   load()
 }
+function csvCell(v: any) {
+  const s = v === null || v === undefined ? '' : String(v)
+  return /[",\n]/.test(s) ? '"' + s.replace(/"/g, '""') + '"' : s
+}
 function exportCsv() {
   const r = report.value
   const lines: string[] = []
-  lines.push('各次作业完成情况')
-  lines.push('作业标题,日期,已完成,已登记,完成率%')
-  for (const w of r.workStats || []) lines.push([w.title, w.date, w.finished, w.checked, w.rate].join(','))
-  lines.push('')
-  lines.push('学生积分排行')
-  lines.push('学号,姓名,积分')
-  for (const s of r.ranking || []) lines.push([s.code, s.name, s.total].join(','))
+  const ws = r.workStats || []
+  if (ws.length) {
+    lines.push('各次作业完成情况')
+    lines.push('作业标题,日期,已完成,已登记,完成率%')
+    for (const w of ws) lines.push([w.title, w.date, w.finished, w.checked, w.rate].map(csvCell).join(','))
+  }
+  const rk = r.ranking || []
+  if (rk.length) {
+    if (lines.length) lines.push('')
+    lines.push('学生积分排行')
+    lines.push('学号,姓名,积分')
+    for (const s of rk) lines.push([s.code, s.name, s.total].map(csvCell).join(','))
+  }
+  if (!lines.length) return ElMessage.warning('暂无可导出的数据')
   const blob = new Blob(['\ufeff' + lines.join('\n')], { type: 'text/csv;charset=utf-8' })
   const a = document.createElement('a')
   a.href = URL.createObjectURL(blob)
