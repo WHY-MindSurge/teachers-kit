@@ -50,3 +50,5 @@ nodejs-mobile-*.zip
 android/app/libnode/
 android/app/src/main/assets/nodejs-project/
 
+
+data/admin-credentials.txt

@@ -2,6 +2,11 @@
 # 用法：右键「使用 PowerShell 运行」，或 .\start-tunnel.ps1 -Method pinggy|cloudflare|ssh
 param([ValidateSet('auto','ngrok','pinggy','cloudflare','ssh')]$Method = 'auto')
 $ErrorActionPreference = 'Stop'
+# Windows 环境变量名大小写不敏感，同时存在大小写两份代理变量时 Start-Process 会报重复键
+foreach ($n in @('HTTP_PROXY','HTTPS_PROXY','NO_PROXY','ALL_PROXY')) {
+  $lo = $n.ToLower()
+  if ((Test-Path "Env:$n") -and (Test-Path "Env:$lo")) { Remove-Item "Env:$lo" -ErrorAction SilentlyContinue }
+}
 $root = Split-Path -Parent $MyInvocation.MyCommand.Path
 $tools = Join-Path $root 'tools'
 $cf = Join-Path $tools 'cloudflared.exe'
