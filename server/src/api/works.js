@@ -1,5 +1,6 @@
 'use strict';
 const { all, get, run, id, now, tx } = require('../db');
+const { classAccess, isAdmin } = require('../access');
 
 function decodeWork(w) {
   if (!w) return w;
@@ -18,8 +19,26 @@ function tagGroupWithTags(ownerId, tg) {
   return { ...tg, tags };
 }
 
+function groupAccess(user, tg) {
+  if (!tg) throw new Error('状态组不存在');
+  if (tg.class_id) {
+    classAccess(user, tg.class_id);
+    return tg;
+  }
+  if (!isAdmin(user) && tg.owner_id !== user.id) throw new Error('状态组不存在');
+  return tg;
+}
+
+function groupOfTag(tagId) {
+  const t = get('SELECT * FROM tags WHERE id = ?', tagId);
+  if (!t) throw new Error('状态不存在');
+  const tg = get('SELECT * FROM tag_groups WHERE id = ?', t.group_id);
+  if (!tg) throw new Error('状态组不存在');
+  return { tag: t, group: tg };
+}
+
 module.exports = (route) => {
-  /* ---------------- 作业分类 ---------------- */
+  /* ---------------- 作业分类（个人） ---------------- */
   route('GET', '/api/work-kinds', ({ user }) => {
     const rows = all('SELECT * FROM work_kinds WHERE owner_id = ? ORDER BY sort, created_at', user.id);
     return rows.map(r => ({ ...r, children: rows.filter(x => x.pid === r.id) })).filter(r => r.pid === 'ROOT');
@@ -46,7 +65,7 @@ module.exports = (route) => {
     return true;
   });
 
-  /* ---------------- 作业科目 ---------------- */
+  /* ---------------- 作业科目（个人） ---------------- */
   route('GET', '/api/work-subjects', ({ user }) => all('SELECT * FROM work_subjects WHERE owner_id = ? ORDER BY sort, created_at', user.id));
 
   route('POST', '/api/work-subjects', ({ user, body }) => {
@@ -67,15 +86,23 @@ module.exports = (route) => {
   /* ---------------- 状态组 ---------------- */
   route('GET', '/api/tag-groups', ({ user, query }) => {
     const classId = query.get('classId');
-    const rows = classId
-      ? all('SELECT * FROM tag_groups WHERE owner_id = ? AND (class_id IS NULL OR class_id = ?) ORDER BY created_at', user.id, classId)
-      : all('SELECT * FROM tag_groups WHERE owner_id = ? ORDER BY created_at', user.id);
-    return rows.map(tg => tagGroupWithTags(user.id, tg));
+    let rows;
+    if (classId) {
+      classAccess(user, classId);
+      rows = all(`SELECT * FROM tag_groups WHERE (owner_id = ? AND (class_id IS NULL OR class_id = ?))
+        OR class_id = ? ORDER BY created_at`, user.id, classId, classId);
+    } else {
+      rows = all('SELECT * FROM tag_groups WHERE owner_id = ? ORDER BY created_at', user.id);
+    }
+    const seen = new Set();
+    return rows.filter(r => { if (seen.has(r.id)) return false; seen.add(r.id); return true; })
+      .map(tg => tagGroupWithTags(user.id, tg));
   });
 
   route('POST', '/api/tag-groups', ({ user, body }) => {
     const name = String(body.name || '').trim();
     if (!name) throw new Error('状态组名称不能为空');
+    if (body.classId) classAccess(user, body.classId);
     const gid = id();
     tx(() => {
       run('INSERT INTO tag_groups (id, owner_id, class_id, name, created_at) VALUES (?,?,?,?,?)',
@@ -92,54 +119,59 @@ module.exports = (route) => {
   });
 
   route('PUT', '/api/tag-groups/:id', ({ user, params, body }) => {
-    const tg = get('SELECT * FROM tag_groups WHERE id = ? AND owner_id = ?', params.id, user.id);
-    if (!tg) throw new Error('状态组不存在');
+    const tg = groupAccess(user, get('SELECT * FROM tag_groups WHERE id = ?', params.id));
     run('UPDATE tag_groups SET name = ? WHERE id = ?', String(body.name ?? tg.name).trim(), tg.id);
     return tagGroupWithTags(user.id, get('SELECT * FROM tag_groups WHERE id = ?', tg.id));
   });
 
   route('DELETE', '/api/tag-groups/:id', ({ params, user }) => {
+    const tg = groupAccess(user, get('SELECT * FROM tag_groups WHERE id = ?', params.id));
     tx(() => {
-      run('DELETE FROM tags WHERE group_id = ?', params.id);
-      run('DELETE FROM tag_groups WHERE id = ? AND owner_id = ?', params.id, user.id);
+      run('DELETE FROM tags WHERE group_id = ?', tg.id);
+      run('DELETE FROM tag_groups WHERE id = ?', tg.id);
     });
     return true;
   });
 
-  route('POST', '/api/tag-groups/:id/tags', ({ params, body }) => {
+  route('POST', '/api/tag-groups/:id/tags', ({ params, body, user }) => {
+    const tg = groupAccess(user, get('SELECT * FROM tag_groups WHERE id = ?', params.id));
     const name = String(body.name || '').trim();
     if (!name) throw new Error('状态名称不能为空');
     const tid = id();
     run('INSERT INTO tags (id, group_id, name, is_finish, score, color, sort) VALUES (?,?,?,?,?,?,?)',
-      tid, params.id, name, body.isFinish ? 1 : 0, body.score ?? null, body.color || null, Number(body.sort || 0));
+      tid, tg.id, name, body.isFinish ? 1 : 0, body.score ?? null, body.color || null, Number(body.sort || 0));
     return get('SELECT * FROM tags WHERE id = ?', tid);
   });
 
-  route('PUT', '/api/tags/:id', ({ params, body }) => {
-    const t = get('SELECT * FROM tags WHERE id = ?', params.id);
-    if (!t) throw new Error('状态不存在');
+  route('PUT', '/api/tags/:id', ({ user, params, body }) => {
+    const { tag, group } = groupOfTag(params.id);
+    groupAccess(user, group);
     run('UPDATE tags SET name = ?, is_finish = ?, score = ?, color = ?, sort = ? WHERE id = ?',
-      String(body.name ?? t.name).trim(), body.isFinish !== undefined ? (body.isFinish ? 1 : 0) : t.is_finish,
-      body.score !== undefined ? body.score : t.score, body.color || t.color, Number(body.sort ?? t.sort), t.id);
-    return get('SELECT * FROM tags WHERE id = ?', t.id);
+      String(body.name ?? tag.name).trim(), body.isFinish !== undefined ? (body.isFinish ? 1 : 0) : tag.is_finish,
+      body.score !== undefined ? body.score : tag.score, body.color || tag.color, Number(body.sort ?? tag.sort), tag.id);
+    return get('SELECT * FROM tags WHERE id = ?', tag.id);
   });
 
-  route('DELETE', '/api/tags/:id', ({ params }) => {
-    run('DELETE FROM tags WHERE id = ?', params.id);
+  route('DELETE', '/api/tags/:id', ({ user, params }) => {
+    const { tag, group } = groupOfTag(params.id);
+    groupAccess(user, group);
+    run('DELETE FROM tags WHERE id = ?', tag.id);
     return true;
   });
 
-  /* ---------------- 作业 ---------------- */
+  /* ---------------- 作业（班级共享，协作老师都可管理） ---------------- */
   route('GET', '/api/works', ({ user, query }) => {
     const classId = query.get('classId');
     if (!classId) throw new Error('请先选择班级');
+    classAccess(user, classId);
     const kw = (query.get('keyword') || '').trim();
     const kindId = query.get('kindId') || '';
-    const cond = ['class_id = ?', 'owner_id = ?'];
-    const args = [classId, user.id];
-    if (kw) { cond.push('title LIKE ?'); args.push(`%${kw}%`); }
-    if (kindId) { cond.push('kind_id = ?'); args.push(kindId); }
-    const rows = all(`SELECT * FROM works WHERE ${cond.join(' AND ')} ORDER BY work_date DESC, created_at DESC`, ...args);
+    const cond = ['w.class_id = ?'];
+    const args = [classId];
+    if (kw) { cond.push('w.title LIKE ?'); args.push(`%${kw}%`); }
+    if (kindId) { cond.push('w.kind_id = ?'); args.push(kindId); }
+    const rows = all(`SELECT w.*, u.name AS creator_name FROM works w LEFT JOIN users u ON u.id = w.owner_id
+      WHERE ${cond.join(' AND ')} ORDER BY w.work_date DESC, w.created_at DESC`, ...args);
     return rows.map(w => {
       const stats = all('SELECT tag_id, COUNT(*) AS n FROM work_checks WHERE work_id = ? GROUP BY tag_id', w.id);
       const stuTotal = get('SELECT COUNT(*) AS n FROM students WHERE class_id = ?', w.class_id).n;
@@ -149,11 +181,11 @@ module.exports = (route) => {
 
   route('POST', '/api/works', ({ user, body }) => {
     const classId = String(body.classId || '');
-    const cls = get('SELECT * FROM classes WHERE id = ? AND owner_id = ?', classId, user.id);
-    if (!cls) throw new Error('班级不存在');
+    classAccess(user, classId);
     const title = String(body.title || '').trim();
     if (!title) throw new Error('作业标题不能为空');
     if (!body.tagGroupId) throw new Error('状态组不能为空');
+    if (!get('SELECT id FROM tag_groups WHERE id = ?', body.tagGroupId)) throw new Error('状态组不存在');
     const wid = id();
     run(`INSERT INTO works (id, owner_id, class_id, kind_id, subject, tag_group_id, title, content, images,
         work_date, is_show, is_show_image, is_show_score, is_show_comment, created_at)
@@ -169,8 +201,9 @@ module.exports = (route) => {
   });
 
   route('GET', '/api/works/:id', ({ user, params }) => {
-    const w = get('SELECT * FROM works WHERE id = ? AND owner_id = ?', params.id, user.id);
+    const w = get('SELECT * FROM works WHERE id = ?', params.id);
     if (!w) throw new Error('作业不存在');
+    classAccess(user, w.class_id);
     const tg = w.tag_group_id ? get('SELECT * FROM tag_groups WHERE id = ?', w.tag_group_id) : null;
     const tags = tg ? all('SELECT * FROM tags WHERE group_id = ? ORDER BY sort, rowid', tg.id) : [];
     const students = all('SELECT * FROM students WHERE class_id = ? ORDER BY sort, code', w.class_id);
@@ -181,8 +214,9 @@ module.exports = (route) => {
   });
 
   route('PUT', '/api/works/:id', ({ user, params, body }) => {
-    const w = get('SELECT * FROM works WHERE id = ? AND owner_id = ?', params.id, user.id);
+    const w = get('SELECT * FROM works WHERE id = ?', params.id);
     if (!w) throw new Error('作业不存在');
+    classAccess(user, w.class_id);
     run(`UPDATE works SET title = ?, content = ?, kind_id = ?, subject = ?, tag_group_id = ?,
         images = ?, work_date = ?, is_show = ?, is_show_image = ?, is_show_score = ?, is_show_comment = ?
         WHERE id = ?`,
@@ -199,8 +233,9 @@ module.exports = (route) => {
   });
 
   route('DELETE', '/api/works/:id', ({ user, params }) => {
-    const w = get('SELECT * FROM works WHERE id = ? AND owner_id = ?', params.id, user.id);
+    const w = get('SELECT * FROM works WHERE id = ?', params.id);
     if (!w) throw new Error('作业不存在');
+    classAccess(user, w.class_id);
     tx(() => {
       run('DELETE FROM work_checks WHERE work_id = ?', w.id);
       run('DELETE FROM works WHERE id = ?', w.id);
@@ -211,19 +246,25 @@ module.exports = (route) => {
   route('POST', '/api/works/delete-batch', ({ user, body }) => {
     const ids = Array.isArray(body.ids) ? body.ids : [];
     if (!ids.length) throw new Error('请勾选作业');
+    let deleted = 0;
     tx(() => {
-      for (const w of ids) {
-        run('DELETE FROM work_checks WHERE work_id = ?', w);
-        run('DELETE FROM works WHERE id = ? AND owner_id = ?', w, user.id);
+      for (const wid of ids) {
+        const w = get('SELECT * FROM works WHERE id = ?', wid);
+        if (!w) continue;
+        try { classAccess(user, w.class_id); } catch (e) { continue; }
+        run('DELETE FROM work_checks WHERE work_id = ?', w.id);
+        run('DELETE FROM works WHERE id = ?', w.id);
+        deleted++;
       }
     });
-    return { deleted: ids.length };
+    return { deleted };
   });
 
   // 批量批改（只更新勾选的）
   route('PUT', '/api/works/:id/checks', ({ user, params, body }) => {
-    const w = get('SELECT * FROM works WHERE id = ? AND owner_id = ?', params.id, user.id);
+    const w = get('SELECT * FROM works WHERE id = ?', params.id);
     if (!w) throw new Error('作业不存在');
+    classAccess(user, w.class_id);
     const items = Array.isArray(body.items) ? body.items : [];
     tx(() => {
       for (const it of items) {
@@ -256,8 +297,9 @@ module.exports = (route) => {
 
   // 导出 CSV（Excel 可直接打开）
   route('GET', '/api/works/:id/export', ({ user, params, res }) => {
-    const w = get('SELECT * FROM works WHERE id = ? AND owner_id = ?', params.id, user.id);
+    const w = get('SELECT * FROM works WHERE id = ?', params.id);
     if (!w) throw new Error('作业不存在');
+    classAccess(user, w.class_id);
     const students = all('SELECT * FROM students WHERE class_id = ? ORDER BY code', w.class_id);
     const tags = w.tag_group_id ? all('SELECT * FROM tags WHERE group_id = ? ORDER BY sort', w.tag_group_id) : [];
     const checks = all('SELECT * FROM work_checks WHERE work_id = ?', w.id);

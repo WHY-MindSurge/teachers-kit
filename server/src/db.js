@@ -177,6 +177,17 @@ CREATE TABLE IF NOT EXISTS parent_students (
   created_at TEXT NOT NULL
 );
 CREATE UNIQUE INDEX IF NOT EXISTS idx_parent_student ON parent_students(user_id, student_id);
+CREATE TABLE IF NOT EXISTS parent_messages (
+  id TEXT PRIMARY KEY, owner_id TEXT NOT NULL, class_id TEXT NOT NULL, student_id TEXT NOT NULL,
+  title TEXT NOT NULL, content TEXT NOT NULL, created_at TEXT NOT NULL, read_at TEXT
+);
+CREATE INDEX IF NOT EXISTS idx_pmsg_student ON parent_messages(student_id);
+CREATE INDEX IF NOT EXISTS idx_pmsg_class ON parent_messages(class_id);
+CREATE TABLE IF NOT EXISTS audit_logs (
+  id TEXT PRIMARY KEY, user_id TEXT, account TEXT, name TEXT, role TEXT,
+  method TEXT, path TEXT, detail TEXT, created_at TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_audit_created ON audit_logs(created_at);
 `);
 
   /**
@@ -207,7 +218,7 @@ CREATE UNIQUE INDEX IF NOT EXISTS idx_sync_dedupe ON sync_ops(origin, origin_rev
   }
   const SYNC_TABLES = ['users', 'classes', 'class_teachers', 'student_groups', 'students', 'work_kinds', 'work_subjects',
     'tag_groups', 'tags', 'works', 'work_checks', 'behaviors', 'behavior_records', 'integral_records', 'notes',
-    'seats', 'schedules', 'announcements', 'parent_students'];
+    'seats', 'schedules', 'announcements', 'parent_students', 'parent_messages'];
   const pkColOf = (t) => (t === 'seats' || t === 'schedules') ? 'class_id' : 'id';
   const TSEXPR = "CAST((julianday('now') - 2440587.5) * 86400000 AS INTEGER)";
   for (const t of SYNC_TABLES) {

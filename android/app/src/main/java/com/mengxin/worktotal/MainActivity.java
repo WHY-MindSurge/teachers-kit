@@ -15,6 +15,7 @@ import android.provider.Settings;
 import android.text.InputType;
 import android.view.Menu;
 import android.view.MenuItem;
+import android.webkit.JavascriptInterface;
 import android.webkit.WebChromeClient;
 import android.webkit.WebResourceError;
 import android.webkit.WebResourceRequest;
@@ -115,6 +116,7 @@ public class MainActivity extends Activity {
                 return true;
             }
         });
+        web.addJavascriptInterface(new Bridge(), "AndroidApp");
         WebView.setWebContentsDebuggingEnabled(true);
 
         askPermissionsOnce();
@@ -207,7 +209,7 @@ public class MainActivity extends Activity {
                 ".dot{font-size:12px;color:#94a3b8;margin-top:12px}</style></head><body><div class='box'>" +
                 "<h2>正在启动本机服务…</h2>" +
                 "<p>手机正在准备内嵌服务（首次启动需要几秒）。<br/>也可以点下方按钮重试，或切换到电脑/其他设备的地址。</p>" +
-                "<p style='font-size:12px'>连电脑：电脑端启动后，在右上角菜单「服务器地址」填 <b>http://电脑IP:8899</b>（同一 Wi-Fi，电脑端「我的」页可看到局域网地址）。</p>" +
+                "<p style='font-size:12px'>连电脑：先在下方设置里填写电脑地址 <b>http://电脑IP:8899</b>（同一 Wi-Fi，电脑端「我的」页可看到局域网地址）。</p>" +
                 "<button onclick=\"location='tk://retry'\">立即重试</button>" +
                 "<a href=\"tk://settings\">修改服务器地址</a>" +
                 "<div class='dot'>每 6 秒自动重试一次…</div></div>" +
@@ -253,19 +255,53 @@ public class MainActivity extends Activity {
                 .show();
     }
 
+    /** 供网页「我的 → 手机端连接设置」调用，不再用右上角菜单弹窗 */
+    public class Bridge {
+        @JavascriptInterface
+        public String getServerUrl() {
+            String u = prefs().getString(KEY_URL, "");
+            return u == null || u.isEmpty() ? LOCAL_URL : u;
+        }
+
+        @JavascriptInterface
+        public boolean isLocal() {
+            String u = prefs().getString(KEY_URL, "");
+            return u == null || u.isEmpty() || u.startsWith(LOCAL_URL);
+        }
+
+        @JavascriptInterface
+        public void setServerUrl(String url) {
+            if (url == null) return;
+            String u = url.trim();
+            if (u.isEmpty()) { resetServer(); return; }
+            if (!u.startsWith("http://") && !u.startsWith("https://")) u = "http://" + u;
+            while (u.endsWith("/")) u = u.substring(0, u.length() - 1);
+            final String target = u;
+            prefs().edit().putString(KEY_URL, target).apply();
+            runOnUiThread(() -> {
+                Toast.makeText(MainActivity.this, "已保存服务器地址", Toast.LENGTH_SHORT).show();
+                if (target.startsWith(LOCAL_URL)) probeAndLoad(); else open(target);
+            });
+        }
+
+        @JavascriptInterface
+        public void resetServer() {
+            prefs().edit().remove(KEY_URL).apply();
+            runOnUiThread(() -> {
+                Toast.makeText(MainActivity.this, "已恢复本机服务", Toast.LENGTH_SHORT).show();
+                probeAndLoad();
+            });
+        }
+    }
+
     @Override
     public boolean onCreateOptionsMenu(Menu menu) {
-        menu.add(0, 1, 0, "服务器地址");
-        menu.add(0, 2, 1, "刷新");
+        menu.add(0, 2, 0, "刷新");
         return true;
     }
 
     @Override
     public boolean onOptionsItemSelected(MenuItem item) {
-        if (item.getItemId() == 1) {
-            askServer("修改服务器地址");
-            return true;
-        }
         if (item.getItemId() == 2) {
             web.reload();
             return true;

@@ -10,10 +10,18 @@ function makeToken(userId) {
   run('INSERT INTO tokens (token, user_id, created_at) VALUES (?,?,?)', token, userId, now());
   return token;
 }
+/** 按身份（教师账号 / 家长手机号）生成确定性用户 ID：同一账号在不同设备登录会落到同一条用户记录，才能自动同步合并 */
+function userIdFor(kind, key) {
+  return 'u' + crypto.createHash('sha256').update('tk-uid$' + kind + '$' + String(key).toLowerCase()).digest('hex').slice(0, 18);
+}
+function syncKeyFor(user) {
+  return 'T' + crypto.createHash('sha1').update('tk-account$' + String(user.account || '').toLowerCase()).digest('hex').slice(0, 7).toUpperCase();
+}
 function publicUser(u) {
   return { id: u.id, account: u.account, name: u.name, email: u.email, school: u.school, avatar: u.avatar, phone: u.phone || '', role: u.role || 'teacher' };
 }
 const PHONE_RE = /^1[3-9]\d{9}$/;
+const ACCOUNT_RE = /^[A-Za-z][A-Za-z0-9_]{2,19}$/;
 function randomCode() {
   return String(Math.floor(100000 + Math.random() * 900000));
 }
@@ -25,64 +33,104 @@ function dayStart() {
   const p = n => String(n).padStart(2, '0');
   return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())} 00:00:00`;
 }
-/** 教师登录后：本机若还没同步码，按教师账号自动生成（同一账号在所有设备得到同一个码，自动互相同步） */
-function ensureAutoSync(user) {
+function isPristine() {
+  const demo = get("SELECT id FROM users WHERE account = 'demo'");
+  const nonDemoUsers = get("SELECT COUNT(*) AS n FROM users WHERE account <> 'demo'").n;
+  const nonDemoClasses = demo
+    ? get('SELECT COUNT(*) AS n FROM classes WHERE owner_id <> ?', demo.id).n
+    : get('SELECT COUNT(*) AS n FROM classes').n;
+  return nonDemoUsers === 0 && nonDemoClasses === 0
+    && !get('SELECT 1 AS x FROM class_teachers LIMIT 1')
+    && !get('SELECT 1 AS x FROM parent_students LIMIT 1');
+}
+/** 教师登录/注册后：本机若还没同步码，按教师账号自动生成（同一账号在所有设备得到同一个码，自动互相同步） */
+function ensureAutoSync(user, { wipeLocal = false } = {}) {
   if (!user || (user.role || 'teacher') !== 'teacher') return;
+  if (String(user.account || '').toLowerCase() === 'demo') return;
   try {
     const sync = require('../sync');
     if (sync.syncKey()) return;
-    const key = 'T' + crypto.createHash('sha1').update('tk-acct$' + user.id).digest('hex').slice(0, 7).toUpperCase();
-    // 全新安装（只有演示账号、没有真实作业）先清空再自动加入，避免把本机演示数据混进同步组
-    const pristine = !get("SELECT 1 AS x FROM users WHERE account <> 'demo' LIMIT 1")
-      && !get('SELECT 1 AS x FROM works LIMIT 1')
-      && (get('SELECT COUNT(*) AS c FROM classes').c <= 1);
-    sync.setKey(key, { wipeLocal: pristine });
-    console.log('  同步：已按教师账号自动开启（' + key + '）' + (pristine ? '，本机为全新安装，已等待从其他设备拉取' : ''));
+    const key = syncKeyFor(user);
+    const wipe = wipeLocal || isPristine();
+    sync.setKey(key, { wipeLocal: wipe });
+    console.log('  同步：已按教师账号自动开启（' + key + '）' + (wipe ? '，本机为全新安装，已等待从其他设备拉取' : ''));
   } catch (e) {
     console.error('[sync] 自动开启失败', e.message);
   }
 }
+async function trySyncRecover(account) {
+  try {
+    const sync = require('../sync');
+    const key = 'T' + crypto.createHash('sha1').update('tk-account$' + String(account).toLowerCase()).digest('hex').slice(0, 7).toUpperCase();
+    if (!sync.syncKey()) sync.setKey(key, { wipeLocal: isPristine() });
+    await new Promise(r => setTimeout(r, 3000));
+    await sync.tick();
+    await new Promise(r => setTimeout(r, 300));
+  } catch (e) {
+    console.error('[sync] 账号恢复失败', e.message);
+  }
+}
 
 module.exports = (route) => {
-  route('POST', '/api/auth/login', ({ body }) => {
-    const account = String(body.account || '').trim();
+  route('POST', '/api/auth/login', async ({ body }) => {
+    const rawAccount = String(body.account || '').trim();
+    const account = rawAccount.toLowerCase();
     const password = String(body.password || '');
-    if (!account) throw new Error('请输入账号');
+    if (!account) throw new Error('请输入账号或手机号');
     if (!password) throw new Error('请输入密码');
-    const user = get("SELECT * FROM users WHERE account = ? OR (phone <> '' AND phone = ?)", account, account);
-    if (!user || user.password !== hash(password)) throw new Error('账号或密码不正确');
+    let user = get("SELECT * FROM users WHERE LOWER(account) = ? OR (phone <> '' AND phone = ?)", account, rawAccount);
+    if (!user) {
+      // 换设备登录：按账号派生同步码，等局域网对端广播后拉取，再从本机登录
+      await trySyncRecover(rawAccount);
+      user = get("SELECT * FROM users WHERE LOWER(account) = ? OR (phone <> '' AND phone = ?)", account, rawAccount);
+    }
+    if (!user || user.password !== hash(password)) {
+      throw new Error('账号或密码不正确（若账号已在另一台设备注册，请确认两台设备在同一 Wi‑Fi 后重试）');
+    }
     ensureAutoSync(user);
     return { token: makeToken(user.id), user: publicUser(user) };
   });
 
-  /** 教师自助注册（账号 + 密码）；家长仍走「家长激活」邀请码 */
+  /** 教师自助注册（账号 + 密码）；家长走「家长激活」邀请码 */
   route('POST', '/api/auth/register-teacher', ({ body }) => {
-    const account = String(body.account || '').trim();
+    const raw = String(body.account || '').trim();
+    const account = raw.toLowerCase();
     const password = String(body.password || '');
-    const name = String(body.name || '').trim() || account;
-    if (!/^[A-Za-z0-9_]{3,20}$/.test(account)) throw new Error('账号需为 3-20 位字母、数字或下划线');
+    const name = String(body.name || '').trim() || raw;
+    if (!ACCOUNT_RE.test(raw)) throw new Error('教师账号需为 3-20 位字母开头，仅含字母、数字、下划线');
+    if (raw.toLowerCase().startsWith('p_')) throw new Error('账号不能以 p_ 开头（该前缀保留给家长账号）');
     if (password.length < 6) throw new Error('密码至少 6 位');
-    if (get('SELECT id FROM users WHERE account = ?', account)) throw new Error('该账号已被注册');
-    const uid = id();
+    if (password.length > 32) throw new Error('密码最多 32 位');
+    if (get('SELECT id FROM users WHERE LOWER(account) = ?', account)) throw new Error('该账号已被注册');
+    if (PHONE_RE.test(raw)) throw new Error('教师账号请勿使用手机号格式');
+    if (get("SELECT id FROM users WHERE phone = ? AND phone <> ''", raw)) throw new Error('该账号与已激活家长手机号冲突');
+    const uid = userIdFor('teacher', account);
+    if (get('SELECT id FROM users WHERE id = ?', uid)) throw new Error('该账号已被注册');
+    const user = { id: uid, account, password: hash(password), name, role: 'teacher' };
+    // 全新安装：先清掉演示数据再写入新账号，避免把演示数据混进同步组
+    try {
+      const sync = require('../sync');
+      if (!sync.syncKey() && isPristine()) sync.setKey(syncKeyFor(user), { wipeLocal: true });
+    } catch (e) { /* 忽略 */ }
     run('INSERT INTO users (id, account, password, name, role, created_at) VALUES (?,?,?,?,?,?)',
       uid, account, hash(password), name, 'teacher', now());
-    const user = { id: uid, account, password: hash(password), name, role: 'teacher' };
     ensureAutoSync(user);
     return { token: makeToken(uid), user: { id: uid, account, name, role: 'teacher' } };
   });
 
   route('POST', '/api/auth/register', ({ body }) => {
-    // 只允许通过激活注册：公开注册默认关闭（家长用「家长激活」邀请码+学生码创建账号）
+    // 公开注册默认关闭（家长用「家长激活」，教师用「注册教师」）
     if (process.env.TK_ALLOW_REGISTER !== '1') {
-      throw new Error('注册已关闭：请用「家长激活」邀请码 + 学生码完成激活，或联系老师开通');
+      throw new Error('公开注册已关闭：老师请在「注册教师」页注册，家长请用「家长激活」');
     }
-    const account = String(body.account || '').trim();
+    const raw = String(body.account || '').trim();
+    const account = raw.toLowerCase();
     const password = String(body.password || '');
-    const name = String(body.name || '').trim() || account;
-    if (!/^[A-Za-z0-9_]{3,20}$/.test(account)) throw new Error('账号需为 3-20 位字母、数字或下划线');
+    const name = String(body.name || '').trim() || raw;
+    if (!ACCOUNT_RE.test(raw)) throw new Error('账号需为 3-20 位字母开头，仅含字母、数字、下划线');
     if (password.length < 6) throw new Error('密码至少 6 位');
-    if (get('SELECT id FROM users WHERE account = ?', account)) throw new Error('该账号已被注册');
-    const uid = id();
+    if (get('SELECT id FROM users WHERE LOWER(account) = ?', account)) throw new Error('该账号已被注册');
+    const uid = userIdFor('teacher', account);
     run('INSERT INTO users (id, account, password, name, role, created_at) VALUES (?,?,?,?,?,?)',
       uid, account, hash(password), name, 'teacher', now());
     return { token: makeToken(uid), user: { id: uid, account, name, role: 'teacher' } };
@@ -92,17 +140,15 @@ module.exports = (route) => {
   route('GET', '/api/auth/sms-status', () => require('../sms').status());
 
   /**
-   * 发送手机验证码。
-   * - 配好短信通道时真正发送短信（smsbao / ihuyi / aliyun / webhook）
-   * - 没配置时进入「演示模式」，验证码直接返回给页面
-   * 同一手机号 60 秒内只能发一次，每天最多 10 次。
+   * 发送手机验证码（仅已激活的家长账号）。
+   * 没配置短信通道时进入「演示模式」，验证码直接返回给页面。
    */
   route('POST', '/api/auth/send-code', async ({ body }) => {
     const phone = String(body.phone || '').trim();
     if (!PHONE_RE.test(phone)) throw new Error('请输入正确的 11 位手机号');
-    if (!get('SELECT id FROM users WHERE phone = ?', phone)) {
-      throw new Error('该手机号还没激活，请先用「家长激活」邀请码 + 学生码完成激活');
-    }
+    const u = get('SELECT * FROM users WHERE phone = ?', phone);
+    if (!u) throw new Error('该手机号还没激活，请家长用「家长激活」邀请码 + 学生码完成激活');
+    if ((u.role || 'teacher') !== 'parent') throw new Error('该手机号属于教师账号，请用账号密码登录');
     const last = get('SELECT created_at FROM sms_codes WHERE phone = ? ORDER BY created_at DESC LIMIT 1', phone);
     if (last) {
       const wait = 60 - Math.floor((Date.now() - toTime(last.created_at)) / 1000);
@@ -124,27 +170,22 @@ module.exports = (route) => {
     return { devCode: code, ttl: 300, demo: true };
   });
 
-  /** 手机验证码登录：只允许已激活账号登录，不再自动创建账号 */
+  /** 手机验证码登录（仅家长） */
   route('POST', '/api/auth/login-code', ({ body }) => {
     const phone = String(body.phone || '').trim();
     const code = String(body.code || '').trim();
     if (!PHONE_RE.test(phone)) throw new Error('请输入正确的 11 位手机号');
     if (!/^\d{6}$/.test(code)) throw new Error('请输入 6 位验证码');
     const user = get('SELECT * FROM users WHERE phone = ?', phone);
-    if (!user) throw new Error('该手机号还没激活，请先用「家长激活」邀请码 + 学生码完成激活');
+    if (!user) throw new Error('该手机号还没激活，请家长用「家长激活」完成激活');
+    if ((user.role || 'teacher') !== 'parent') throw new Error('该手机号属于教师账号，请用账号密码登录');
     const row = get('SELECT * FROM sms_codes WHERE phone = ? AND code = ? AND used = 0 ORDER BY created_at DESC LIMIT 1', phone, code);
     if (!row) throw new Error('验证码不正确或已失效');
     if (new Date(row.expire_at).getTime() < Date.now()) throw new Error('验证码已过期，请重新获取');
     run('UPDATE sms_codes SET used = 1 WHERE id = ?', row.id);
-    ensureAutoSync(user);
     return { token: makeToken(user.id), user: publicUser(user) };
   });
 
-  /**
-   * 扫码登录（设备授权）：
-   * 电脑端拿 ticket 显示二维码 → 手机端已登录后扫一扫确认 → 电脑端轮询拿到 token。
-   * 不需要短信、微信或任何第三方资质。
-   */
   route('POST', '/api/auth/qr-create', () => {
     const ticket = crypto.randomBytes(18).toString('base64url');
     const ttl = 180;
@@ -184,8 +225,9 @@ module.exports = (route) => {
   });
 
   /**
-   * 家长首次激活（不用短信）：邀请码 + 孩子学生码 + 手机号 + 自设密码。
-   * 邀请码一次性：激活成功后立即作废并轮换，旧码不能再用；之后用手机号 + 密码登录。
+   * 家长首次激活 / 追加绑定孩子：班级家长邀请码 + 孩子学生码 + 手机号 + 自设密码。
+   * 同一手机号可绑定多个孩子（再次激活时密码需与已激活账号一致）。
+   * 邀请码一次性：激活成功后立即作废并轮换。
    */
   route('POST', '/api/auth/login-invite', ({ body }) => {
     const invite = String(body.inviteCode || '').trim().toUpperCase();
@@ -197,27 +239,34 @@ module.exports = (route) => {
     if (!PHONE_RE.test(phone)) throw new Error('请输入正确的 11 位手机号（用于以后登录）');
     if (password.length < 6) throw new Error('请设置至少 6 位的登录密码');
     if (password.length > 32) throw new Error('密码最多 32 位');
-    const stu = get('SELECT * FROM students WHERE UPPER(code) = ?', studentCode);
-    if (!stu) throw new Error('学生码不正确，请在老师那里核对');
-    const cls = get('SELECT * FROM classes WHERE id = ?', stu.class_id);
-    if (!cls) throw new Error('班级不存在');
-    if (String(cls.invite_parent_code || '').toUpperCase() !== invite) {
-      throw new Error('邀请码无效或已被使用（每个邀请码只能用一次），请向老师要新的邀请码');
+    const cls = get('SELECT * FROM classes WHERE UPPER(invite_parent_code) = ?', invite);
+    if (!cls) throw new Error('邀请码无效或已被使用（每个邀请码只能用一次），请向老师要新的邀请码');
+    const stu = get('SELECT * FROM students WHERE class_id = ? AND UPPER(code) = ?', cls.id, studentCode);
+    if (!stu) throw new Error('学生码不正确或不属于该邀请码对应的班级，请在老师那里核对');
+
+    let user = get('SELECT * FROM users WHERE phone = ?', phone);
+    if (user) {
+      if ((user.role || 'teacher') !== 'parent') throw new Error('该手机号已被教师账号使用，请换一个手机号');
+      if (user.password !== hash(password)) throw new Error('该手机号已激活过，请填写原来的登录密码（同一手机号可继续绑定多个孩子）');
+      if (get('SELECT id FROM parent_students WHERE user_id = ? AND student_id = ?', user.id, stu.id)) {
+        throw new Error('该孩子已绑定在这个手机号下，请直接用手机号登录');
+      }
+    } else {
+      const account = 'p_' + phone;
+      const uid = userIdFor('parent', phone);
+      if (get('SELECT id FROM users WHERE LOWER(account) = ?', account) || get('SELECT id FROM users WHERE id = ?', uid)) {
+        throw new Error('该手机号已激活，请直接登录');
+      }
+      run('INSERT INTO users (id, account, password, name, phone, role, created_at) VALUES (?,?,?,?,?,?,?)',
+        uid, account, hash(password), '家长·' + stu.name, phone, 'parent', now());
+      user = get('SELECT * FROM users WHERE id = ?', uid);
     }
-    const account = 'p_' + stu.code;
-    if (get('SELECT id FROM users WHERE account = ? OR (phone <> \'\' AND phone = ?)', account, phone)) {
-      throw new Error('该学生或手机号已激活，请选「已有账号」用手机号 + 密码登录');
-    }
-    const uid = id();
-    run('INSERT INTO users (id, account, password, name, phone, role, created_at) VALUES (?,?,?,?,?,?,?)',
-      uid, account, hash(password), '家长·' + stu.name, phone, 'parent', now());
-    run('INSERT INTO parent_students (id, user_id, student_id, created_at) VALUES (?,?,?,?)', id(), uid, stu.id, now());
+    run('INSERT OR IGNORE INTO parent_students (id, user_id, student_id, created_at) VALUES (?,?,?,?)', id(), user.id, stu.id, now());
     run('UPDATE students SET parent_bound = 1 WHERE id = ?', stu.id);
     // 邀请码一次性：用后立即轮换，旧码失效
     run('UPDATE classes SET invite_parent_code = ? WHERE id = ?',
       crypto.randomBytes(4).toString('hex').toUpperCase(), cls.id);
-    const user = get('SELECT * FROM users WHERE id = ?', uid);
-    return { token: makeToken(uid), user: publicUser(user), student: { id: stu.id, name: stu.name, className: cls.name } };
+    return { token: makeToken(user.id), user: publicUser(user), student: { id: stu.id, name: stu.name, className: cls.name } };
   });
 
   route('GET', '/api/auth/me', ({ user }) => user);

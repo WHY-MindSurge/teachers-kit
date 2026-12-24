@@ -37,6 +37,21 @@
           </div>
         </div>
 
+        <div v-if="hasAndroid" class="card mt16">
+          <div class="card-title">手机端连接设置</div>
+          <div class="muted tiny" style="line-height: 1.8; margin-bottom: 10px">
+            默认使用手机里内置的教师工作台服务（本机数据）。如果需要改为连接电脑端服务，填电脑的局域网地址或公网地址即可。
+          </div>
+          <div class="row" style="gap: 8px">
+            <el-input v-model="serverUrl" placeholder="http://192.168.3.x:8899" style="max-width: 320px" />
+            <el-button type="primary" :icon="'Connection'" @click="saveServer">保存并连接</el-button>
+            <el-button :icon="'RefreshLeft'" @click="resetServer">恢复本机服务</el-button>
+          </div>
+          <div class="muted tiny" style="margin-top: 8px">
+            当前：{{ serverIsLocal ? '本机内置服务' : '外部服务器 ' + serverUrl }}
+          </div>
+        </div>
+
         <div class="card mt16">
           <div class="card-title">多设备同步（电脑 / 手机自动接管）</div>
           <div v-if="sync.status.keySet" class="sync-on">
@@ -84,7 +99,7 @@
               <el-button size="small" @click="copy(u)">复制</el-button>
             </div>
             <div class="muted tiny" style="line-height: 1.8; margin-top: 6px">
-              手机/平板连接同一个 Wi-Fi 后，浏览器打开上面的地址即可；本应用手机端在「服务器地址」里填它也能直连电脑。
+              手机/平板连接同一个 Wi-Fi 后，浏览器打开上面的地址即可；手机端在「手机端连接设置」里填它也能直连电脑。
             </div>
           </div>
           <div v-else class="muted tiny">未检测到局域网地址：请确认电脑已连接 Wi-Fi 或网线。</div>
@@ -122,6 +137,10 @@ const form = reactive({ name: '', email: '', school: '' })
 const pwd = reactive({ oldPassword: '', newPassword: '' })
 const joinKey = ref('')
 const addr = reactive({ lan: [] as string[], publicUrl: '' })
+const androidBridge = (window as any).AndroidApp
+const hasAndroid = !!androidBridge
+const serverUrl = ref('')
+const serverIsLocal = ref(true)
 const sync = reactive({ status: { keySet: false, key: '', fp: '', rev: 0, device: '', peers: [] as any[] } })
 let syncTimer: any = null
 
@@ -131,6 +150,29 @@ async function loadAddresses() {
     addr.lan = Array.isArray(r?.lan) ? r.lan : []
     addr.publicUrl = String(r?.publicUrl || '')
   } catch (e) { /* 忽略 */ }
+}
+function loadServerUrl() {
+  if (!hasAndroid) return
+  try {
+    const u = String(androidBridge.getServerUrl() || '')
+    serverIsLocal.value = Boolean(androidBridge.isLocal())
+    serverUrl.value = serverIsLocal.value ? '' : u
+  } catch (e) { /* 忽略 */ }
+}
+function saveServer() {
+  if (!hasAndroid) return
+  const u = serverUrl.value.trim()
+  if (!u) return ElMessage.warning('请输入服务器地址')
+  if (!/^https?:\/\//i.test(u)) serverUrl.value = 'http://' + u
+  androidBridge.setServerUrl(serverUrl.value)
+  ElMessage.success('已保存，正在连接…')
+}
+function resetServer() {
+  if (!hasAndroid) return
+  androidBridge.resetServer()
+  serverIsLocal.value = true
+  serverUrl.value = ''
+  ElMessage.success('已恢复本机服务')
 }
 function copy(text: string) {
   navigator.clipboard?.writeText(text)
@@ -193,6 +235,7 @@ onMounted(async () => {
   store.user = u
   form.name = u.name || ''; form.email = u.email || ''; form.school = u.school || ''
   await loadAddresses()
+  loadServerUrl()
   await loadSync()
   syncTimer = setInterval(loadSync, 4000)
 })

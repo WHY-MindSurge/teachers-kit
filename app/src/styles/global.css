@@ -1,40 +1,82 @@
 :root {
-  --app-bg: #f5f7fa;
-  --app-card: #ffffff;
-  --app-text: #1f2328;
-  --app-muted: #6b7280;
-  --app-border: #e5e7eb;
-  --app-primary: #2f6bff;
-  --app-sidebar: #ffffff;
+  --app-bg: #f3efe6;
+  --app-card: #fffdf8;
+  --app-text: #27231c;
+  --app-muted: #7b7267;
+  --app-border: #e1d8c9;
+  --app-primary: #2f5d50;
+  --app-primary-soft: #e9f0ec;
+  --app-accent: #b0563a;
+  --app-sidebar: #1f2e28;
+  --app-sidebar-text: #ece7db;
+  --app-sidebar-muted: #9fb0a7;
+  --app-radius: 10px;
+  --el-color-primary: #2f5d50;
+  --el-color-primary-light-3: #547c70;
+  --el-color-primary-light-5: #8aa79e;
+  --el-color-primary-light-7: #bfd1cb;
+  --el-color-primary-light-8: #d5e0dc;
+  --el-color-primary-light-9: #eaf0ee;
+  --el-color-primary-dark-2: #254a40;
+  --el-border-radius-base: 8px;
 }
 html.dark {
-  --app-bg: #0d1117;
-  --app-card: #161b22;
-  --app-text: #e6edf3;
-  --app-muted: #9aa4b2;
-  --app-border: #262c36;
-  --app-primary: #4c8dff;
-  --app-sidebar: #10141a;
-  --el-bg-color: #161b22;
-  --el-bg-color-page: #0d1117;
-  --el-border-color: #262c36;
+  --app-bg: #1b1a17;
+  --app-card: #24221e;
+  --app-text: #ece7dc;
+  --app-muted: #a69d8f;
+  --app-border: #37332c;
+  --app-primary: #8fb6a7;
+  --app-primary-soft: #2a3832;
+  --app-accent: #d08a6d;
+  --app-sidebar: #151a17;
+  --app-sidebar-text: #e6e1d5;
+  --app-sidebar-muted: #8d9d94;
+  --el-bg-color: #24221e;
+  --el-bg-color-page: #1b1a17;
+  --el-bg-color-overlay: #2a2722;
+  --el-border-color: #37332c;
+  --el-border-color-light: #322f29;
+  --el-text-color-primary: #ece7dc;
+  --el-text-color-regular: #d6d0c4;
+  --el-text-color-secondary: #a69d8f;
+  --el-fill-color-blank: #24221e;
+  --el-fill-color-light: #2c2924;
+  --el-color-primary: #8fb6a7;
+  --el-color-primary-light-3: #6d9284;
+  --el-color-primary-light-5: #4f6f64;
+  --el-color-primary-light-7: #37504a;
+  --el-color-primary-light-8: #2e423c;
+  --el-color-primary-light-9: #283732;
+  --el-color-primary-dark-2: #a9c9bc;
 }
 * { box-sizing: border-box; }
 html, body, #app { height: 100%; margin: 0; }
 body {
   background: var(--app-bg);
   color: var(--app-text);
-  font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', 'PingFang SC', 'Microsoft YaHei', sans-serif;
+  font-family: "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", "Segoe UI", system-ui, sans-serif;
+  font-size: 14px;
+  -webkit-font-smoothing: antialiased;
 }
-.page { padding: 18px 22px 28px; }
+h1, h2, h3, .display {
+  font-family: "Songti SC", "STSong", "Noto Serif SC", Georgia, "SimSun", serif;
+  letter-spacing: .02em;
+}
+.page { padding: 20px 24px 32px; max-width: 1480px; margin: 0 auto; }
 .card {
   background: var(--app-card);
   border: 1px solid var(--app-border);
-  border-radius: 12px;
+  border-radius: var(--app-radius);
   padding: 16px 18px;
+  box-shadow: 0 1px 0 rgba(39, 35, 28, .03);
 }
-.card-title { font-size: 15px; font-weight: 650; margin-bottom: 12px; }
+.card-title { font-size: 15px; font-weight: 650; margin-bottom: 12px; color: var(--app-text); }
+.page-head { display: flex; justify-content: space-between; align-items: flex-end; gap: 16px; margin-bottom: 16px; }
+.page-head h2 { margin: 0; font-size: 24px; font-weight: 700; }
+.page-head p { margin: 4px 0 0; color: var(--app-muted); font-size: 13px; }
 .muted { color: var(--app-muted); }
+.tiny { font-size: 12px; }
 .row { display: flex; gap: 12px; align-items: center; }
 .row-between { display: flex; gap: 12px; align-items: center; justify-content: space-between; }
 .grid { display: grid; gap: 14px; }
@@ -43,4 +85,14 @@ body {
 .w-full { width: 100%; }
 .pointer { cursor: pointer; }
 .num { font-variant-numeric: tabular-nums; }
-.empty-hint { color: var(--app-muted); text-align: center; padding: 28px 0; }
+.empty-hint { color: var(--app-muted); text-align: center; padding: 28px 0; font-size: 13px; }
+
+/* Element Plus 细节：少圆角、轻阴影、纸墨感 */
+.el-button { font-weight: 500; }
+.el-button--primary { --el-button-bg-color: var(--app-primary); --el-button-border-color: var(--app-primary); --el-button-hover-bg-color: #3c7162; --el-button-hover-border-color: #3c7162; --el-button-active-bg-color: #254a40; }
+.el-card, .el-dialog, .el-message-box { border-radius: var(--app-radius); }
+.el-dialog { background: var(--app-card); }
+.el-tabs__item { font-weight: 500; }
+.el-table { --el-table-header-bg-color: var(--app-bg); --el-table-bg-color: transparent; --el-table-tr-bg-color: transparent; --el-table-border-color: var(--app-border); }
+.el-input__wrapper, .el-textarea__inner { background: var(--app-card); }
+.el-menu { --el-menu-bg-color: transparent; --el-menu-text-color: var(--app-sidebar-muted); --el-menu-active-color: var(--app-sidebar-text); --el-menu-hover-bg-color: rgba(255,255,255,.06); }

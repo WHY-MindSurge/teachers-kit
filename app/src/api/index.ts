@@ -6,7 +6,7 @@ export const authApi = {
   registerTeacher: (account: string, password: string, name: string) => http.post('/api/auth/register-teacher', { account, password, name }),
   sendCode: (phone: string) => http.post('/api/auth/send-code', { phone }),
   smsStatus: () => http.get('/api/auth/sms-status'),
-  loginCode: (phone: string, code: string, role: 'teacher' | 'parent') => http.post('/api/auth/login-code', { phone, code, role }),
+  loginCode: (phone: string, code: string, role?: string) => http.post('/api/auth/login-code', { phone, code, role }),
   qrCreate: () => http.post('/api/auth/qr-create', {}),
   qrPoll: (ticket: string) => http.get('/api/auth/qr-poll?ticket=' + encodeURIComponent(ticket)),
   qrApprove: (ticket: string) => http.post('/api/auth/qr-approve', { ticket }),
@@ -22,7 +22,22 @@ export const parentApi = {
   bind: (code: string, studentId: string) => http.post('/api/parent/bind', { code, studentId }),
   children: () => http.get('/api/parent/children'),
   child: (id: string) => http.get(`/api/parent/students/${id}`),
-  unbind: (id: string) => http.del(`/api/parent/students/${id}`)
+  unbind: (id: string) => http.del(`/api/parent/students/${id}`),
+  messages: () => http.get('/api/parent/messages'),
+  readMessage: (id: string) => http.post(`/api/parent/messages/${id}/read`, {})
+}
+
+export const messageApi = {
+  send: (body: { classId?: string; allClasses?: boolean; studentIds?: string[]; title: string; content: string }) =>
+    http.post('/api/messages/send', body),
+  list: (classId = '') => http.get('/api/messages' + (classId ? `?classId=${encodeURIComponent(classId)}` : ''))
+}
+
+export const adminApi = {
+  overview: () => http.get('/api/admin/overview'),
+  users: () => http.get('/api/admin/users'),
+  classes: () => http.get('/api/admin/classes'),
+  devices: () => http.get('/api/admin/devices')
 }
 
 export const classApi = {
@@ -34,6 +49,8 @@ export const classApi = {
   invite: (id: string) => http.get(`/api/classes/${id}/invite`),
   resetInvite: (id: string, type: 'teacher' | 'parent') => http.post(`/api/classes/${id}/invite/reset?type=${type}`, {}),
   join: (code: string) => http.post('/api/classes/join', { code }),
+  removeMember: (id: string, uid: string) => http.del(`/api/classes/${id}/members/${uid}`),
+  leave: (id: string) => http.post(`/api/classes/${id}/leave`, {}),
   groups: (id: string) => http.get(`/api/classes/${id}/groups`),
   addGroup: (id: string, body: any) => http.post(`/api/classes/${id}/groups`, body),
   updateGroup: (gid: string, body: any) => http.put(`/api/groups/${gid}`, body),

@@ -1,5 +1,6 @@
 'use strict';
 const { all, get, run, id, now, tx } = require('../db');
+const { classAccess, accessibleClassIds, isAdmin } = require('../access');
 
 /** 预设行为库：与原站四分类保持一致 */
 const PRESETS = {
@@ -88,10 +89,6 @@ module.exports = (route) => {
     return true;
   });
 
-  /**
-   * 批量导入行为项（「导入」按钮）：
-   * 前端把 Excel/文本解析成 [{name, score}] 传进来，统一挂到当前分类。
-   */
   route('POST', '/api/behaviors/bulk', ({ user, body }) => {
     const items = Array.isArray(body.items) ? body.items : [];
     if (!items.length) throw new Error('没有可导入的行为');
@@ -114,14 +111,14 @@ module.exports = (route) => {
   /** 清空某班级/时间范围内的行为流水（不含作业分） */
   route('POST', '/api/behaviors/clear', ({ user, body }) => {
     const classId = String(body.classId || '');
-    if (!classId) throw new Error('请先选择班级');
+    classAccess(user, classId);
     const from = body.from ? body.from + ' 00:00:00' : '0000-00-00 00:00:00';
     const to = body.to ? body.to + ' 23:59:59' : '9999-12-31 23:59:59';
     tx(() => {
-      run('DELETE FROM behavior_records WHERE owner_id = ? AND class_id = ? AND created_at BETWEEN ? AND ?',
-        user.id, classId, from, to);
-      run("DELETE FROM integral_records WHERE owner_id = ? AND class_id = ? AND source = 'behavior' AND created_at BETWEEN ? AND ?",
-        user.id, classId, from, to);
+      run('DELETE FROM behavior_records WHERE class_id = ? AND created_at BETWEEN ? AND ?',
+        classId, from, to);
+      run("DELETE FROM integral_records WHERE class_id = ? AND source = 'behavior' AND created_at BETWEEN ? AND ?",
+        classId, from, to);
     });
     return true;
   });
@@ -129,11 +126,14 @@ module.exports = (route) => {
   // 给一批学生记一次行为
   route('POST', '/api/behaviors/apply', ({ user, body }) => {
     const classId = String(body.classId || '');
-    const behavior = get('SELECT * FROM behaviors WHERE id = ? AND owner_id = ?', body.behaviorId, user.id);
+    classAccess(user, classId);
+    const behavior = get('SELECT * FROM behaviors WHERE id = ?', body.behaviorId);
     if (!behavior) throw new Error('行为项不存在');
+    if (!isAdmin(user) && behavior.owner_id !== user.id) throw new Error('行为项不存在');
     const ids = Array.isArray(body.studentIds) ? body.studentIds : [];
     if (!ids.length) throw new Error('请选择学生');
     const delta = (behavior.type === 'sub' || behavior.type === 'redeem') ? -behavior.score : behavior.score;
+    let applied = 0;
     tx(() => {
       for (const sid of ids) {
         const stu = get('SELECT id FROM students WHERE id = ? AND class_id = ?', sid, classId);
@@ -144,19 +144,29 @@ module.exports = (route) => {
         run(`INSERT INTO integral_records (id, owner_id, class_id, student_id, delta, reason, source, created_at)
              VALUES (?,?,?,?,?,?,?,?)`,
           id(), user.id, classId, sid, delta, behavior.name, 'behavior', now());
+        applied++;
       }
     });
-    return { applied: ids.length, delta };
+    return { applied, delta };
   });
 
   route('GET', '/api/behaviors/records', ({ user, query }) => {
-    const cond = ['r.owner_id = ?'];
-    const args = [user.id];
-    if (query.get('classId')) { cond.push('r.class_id = ?'); args.push(query.get('classId')); }
-    if (query.get('studentId')) { cond.push('r.student_id = ?'); args.push(query.get('studentId')); }
-    if (query.get('category')) {
-      cond.push('b.category = ?'); args.push(query.get('category'));
+    const cond = [], args = [];
+    if (query.get('classId')) {
+      classAccess(user, query.get('classId'));
+      cond.push('r.class_id = ?'); args.push(query.get('classId'));
+    } else {
+      const ids = accessibleClassIds(user);
+      if (!ids.length) return [];
+      cond.push(`r.class_id IN (${ids.map(() => '?').join(',')})`); args.push(...ids);
     }
+    if (query.get('studentId')) {
+      const stu = get('SELECT class_id FROM students WHERE id = ?', query.get('studentId'));
+      if (!stu) throw new Error('学生不存在');
+      classAccess(user, stu.class_id);
+      cond.push('r.student_id = ?'); args.push(query.get('studentId'));
+    }
+    if (query.get('category')) { cond.push('b.category = ?'); args.push(query.get('category')); }
     if (query.get('from')) { cond.push('r.created_at >= ?'); args.push(query.get('from') + ' 00:00:00'); }
     if (query.get('to')) { cond.push('r.created_at <= ?'); args.push(query.get('to') + ' 23:59:59'); }
     return all(`SELECT r.*, s.name AS student_name, s.code AS student_code, b.category
@@ -167,8 +177,9 @@ module.exports = (route) => {
   });
 
   route('DELETE', '/api/behaviors/records/:id', ({ user, params }) => {
-    const r = get('SELECT * FROM behavior_records WHERE id = ? AND owner_id = ?', params.id, user.id);
+    const r = get('SELECT * FROM behavior_records WHERE id = ?', params.id);
     if (!r) throw new Error('记录不存在');
+    classAccess(user, r.class_id);
     tx(() => {
       run('DELETE FROM behavior_records WHERE id = ?', r.id);
       run(`DELETE FROM integral_records WHERE student_id = ? AND source = 'behavior' AND reason = ? AND created_at = ?`,
@@ -180,10 +191,10 @@ module.exports = (route) => {
   // 行为排行
   route('GET', '/api/behaviors/rank', ({ user, query }) => {
     const classId = query.get('classId');
-    if (!classId) throw new Error('请先选择班级');
+    classAccess(user, classId);
     const from = query.get('from'), to = query.get('to');
-    const cond = ['r.owner_id = ?', 'r.class_id = ?'];
-    const args = [user.id, classId];
+    const cond = ['r.class_id = ?'];
+    const args = [classId];
     if (from) { cond.push('r.created_at >= ?'); args.push(from + ' 00:00:00'); }
     if (to) { cond.push('r.created_at <= ?'); args.push(to + ' 23:59:59'); }
     return all(`SELECT s.id AS student_id, s.name, s.code, SUM(r.score) AS total, COUNT(r.id) AS times
@@ -195,10 +206,10 @@ module.exports = (route) => {
   // 行为汇总（表扬 / 待改进 / 兑换）
   route('GET', '/api/behaviors/summary', ({ user, query }) => {
     const classId = query.get('classId');
-    if (!classId) throw new Error('请先选择班级');
+    classAccess(user, classId);
     const rows = all(`SELECT SUM(CASE WHEN score > 0 THEN score ELSE 0 END) AS praise,
         SUM(CASE WHEN score < 0 THEN -score ELSE 0 END) AS improve, COUNT(*) AS total
-      FROM behavior_records WHERE owner_id = ? AND class_id = ?`, user.id, classId);
+      FROM behavior_records WHERE class_id = ?`, classId);
     return rows[0];
   });
 };

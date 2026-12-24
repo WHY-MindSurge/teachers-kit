@@ -88,6 +88,8 @@ require('./api/stats')(route);
 require('./api/misc')(route);
 require('./api/parent')(route);
 require('./api/sync')(route);
+require('./api/messages')(route);
+require('./api/admin')(route);
 
 const server = http.createServer(async (req, res) => {
   const u = new URL(req.url, 'http://localhost');

@@ -31,22 +31,13 @@ function classRank(cls, studentId) {
 }
 
 module.exports = (route) => {
-  // 家长输入班级家长邀请码后，列出该班学生，自己选孩子
-  route('GET', '/api/parent/class-students', ({ query }) => {
-    const cls = clsByParentCode(query.get('code'));
-    const students = all('SELECT id, name, code FROM students WHERE class_id = ? ORDER BY sort, code, created_at', cls.id);
-    return { class: { id: cls.id, name: cls.name, grade: cls.grade }, students };
+  // 旧接口已停用：统一走登录页「家长激活」（邀请码 + 学生码 + 手机号 + 密码）
+  route('GET', '/api/parent/class-students', () => {
+    throw new Error('旧版家长绑定方式已停用，请让家长在登录页使用「家长激活」');
   });
 
-  route('POST', '/api/parent/bind', ({ user, body }) => {
-    const cls = clsByParentCode(body.code);
-    const stu = get('SELECT * FROM students WHERE id = ? AND class_id = ?', String(body.studentId || ''), cls.id);
-    if (!stu) throw new Error('请选择正确的孩子');
-    if (!binding(user.id, stu.id)) {
-      run('INSERT INTO parent_students (id, user_id, student_id, created_at) VALUES (?,?,?,?)', id(), user.id, stu.id, now());
-    }
-    run('UPDATE students SET parent_bound = 1 WHERE id = ?', stu.id);
-    return { student: { id: stu.id, name: stu.name }, className: cls.name };
+  route('POST', '/api/parent/bind', () => {
+    throw new Error('旧版家长绑定方式已停用，请让家长在登录页使用「家长激活」');
   });
 
   route('DELETE', '/api/parent/students/:id', ({ user, params }) => {

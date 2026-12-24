@@ -10,8 +10,8 @@
     </section>
 
     <section class="card greet">
-      <div class="row">
-        <el-avatar :size="56" class="avatar">{{ (store.user?.name || '师')[0] }}</el-avatar>
+      <div class="row" style="gap: 14px">
+        <el-avatar :size="52" class="avatar">{{ (store.user?.name || '师')[0] }}</el-avatar>
         <div>
           <div class="hello">{{ greeting }}，{{ store.user?.name || '老师' }}</div>
           <div class="muted">{{ hint }}</div>
@@ -23,23 +23,25 @@
         <div class="stat"><div class="num">{{ overview.workCount }}</div><div class="muted">作业</div></div>
         <div class="stat"><div class="num">{{ overview.integral }}</div><div class="muted">积分</div></div>
       </div>
-      <div class="ver muted tiny">版本号：{{ version }}</div>
+      <div class="ver muted tiny">版本 {{ version }}</div>
     </section>
 
     <section class="card mt16">
-      <div class="card-title">快捷导航</div>
+      <div class="card-title">常用操作</div>
       <div class="quick-grid">
         <div v-for="q in quick" :key="q.label" class="quick" @click="go(q)">
-          <el-icon :size="26" :color="q.color"><component :is="q.icon" /></el-icon>
+          <el-icon :size="20"><component :is="q.icon" /></el-icon>
           <span>{{ q.label }}</span>
-          <el-tag v-if="q.badge" size="small" type="danger" effect="dark">{{ q.badge }}</el-tag>
         </div>
       </div>
     </section>
 
     <div class="grid mt16" style="grid-template-columns: 2fr 1fr">
       <section class="card">
-        <div class="card-title">最新作业</div>
+        <div class="row-between" style="margin-bottom: 6px">
+          <div class="card-title" style="margin: 0">最新作业</div>
+          <el-button link type="primary" @click="$router.push('/works')">全部作业</el-button>
+        </div>
         <div v-if="!overview.recentWorks?.length" class="empty-hint">还没有发布作业</div>
         <div v-for="w in overview.recentWorks" :key="w.id" class="work-row" @click="$router.push('/works/' + w.id)">
           <div>
@@ -63,7 +65,7 @@
           <el-input v-model="noteText" placeholder="记一条待办…" @keyup.enter="addNote" />
           <el-button type="primary" @click="addNote">添加</el-button>
         </div>
-        <div v-if="!notes.length" class="empty-hint">未查询到相关数据</div>
+        <div v-if="!notes.length" class="empty-hint">这里还没有内容</div>
         <div v-for="n in notes" :key="n.id" class="note">
           <el-checkbox :model-value="n.status === 'done'" @change="toggleNote(n)" />
           <span :class="{ done: n.status === 'done' }">{{ n.content }}</span>
@@ -104,7 +106,7 @@ const notices = ref<any[]>([])
 const noteText = ref('')
 const noteStatus = ref('todo')
 const noticeOpen = ref(false)
-const version = '1.1.14'
+const version = '1.6.0'
 
 const greeting = computed(() => {
   const h = new Date().getHours()
@@ -114,18 +116,21 @@ const greeting = computed(() => {
   if (h < 18) return '下午好'
   return '晚上好'
 })
-const hint = computed(() => '今天也要用知识点亮学生的心灵哦 ✨')
+const hint = computed(() => {
+  const todo = overview.value.todoCount
+  if (todo) return `有 ${todo} 项待办等着处理，先从最紧要的开始吧`
+  return '一切井然有序，可以按自己的节奏推进今天的教学'
+})
 
 const quick = [
-  { label: '发布作业', icon: 'Notebook', color: '#2f6bff', to: '/works?new=1' },
-  { label: '扫码登记', icon: 'FullScreen', color: '#00a3a3', to: '/stucode' },
-  { label: '添加班级', icon: 'School', color: '#e6a23c', to: '/classes?new=1' },
-  { label: '添加学生', icon: 'Plus', color: '#67c23a', to: '/students?new=1' },
-  { label: '导入学生', icon: 'Upload', color: '#909399', to: '/students?import=1' },
-  { label: '状态组管理', icon: 'PriceTag', color: '#9b59b6', to: '/works?tags=1', badge: '新' },
-  { label: '学生二维码', icon: 'Postcard', color: '#16a085', to: '/stucode', badge: '新' },
-  { label: '报表工具', icon: 'DataAnalysis', color: '#e74c3c', to: '/report' },
-  { label: '行为加减分', icon: 'Star', color: '#f39c12', to: '/behavior' }
+  { label: '发布作业', icon: 'Notebook', to: '/works?new=1' },
+  { label: '行为加减分', icon: 'Star', to: '/behavior' },
+  { label: '添加学生', icon: 'Plus', to: '/students?new=1' },
+  { label: '导入学生', icon: 'Upload', to: '/students?import=1' },
+  { label: '添加班级', icon: 'School', to: '/classes?new=1' },
+  { label: '学生二维码', icon: 'Postcard', to: '/stucode' },
+  { label: '状态组管理', icon: 'PriceTag', to: '/works?tags=1' },
+  { label: '分析中心', icon: 'DataAnalysis', to: '/report' }
 ]
 
 function go(q: any) { router.push(q.to) }
@@ -152,35 +157,36 @@ onMounted(async () => {
   overview.value = await statsApi.overview()
   notices.value = await miscApi.announcements()
   await loadNotes()
+  if (noteStatus.value === 'todo') overview.value.todoCount = notes.value.length
 })
 </script>
 
 <style scoped>
 .notice {
   display: flex; align-items: flex-start; gap: 10px; padding: 12px 16px; margin-bottom: 16px;
-  background: linear-gradient(90deg, #eef5ff, #f6fbff); border: 1px solid #d6e6ff; border-radius: 10px;
+  background: var(--app-card); border: 1px solid var(--app-border); border-left: 3px solid var(--app-accent); border-radius: 10px;
 }
-.notice-icon { color: #2f6bff; margin-top: 3px; }
+.notice-icon { color: var(--app-accent); margin-top: 3px; }
 .notice-body { flex: 1; min-width: 0; }
-.notice-title { font-weight: 700; margin-bottom: 4px; }
+.notice-title { font-weight: 600; margin-bottom: 4px; }
 .notice-text { font-size: 13px; color: var(--app-muted); white-space: pre-wrap; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
 .notice-full { white-space: pre-wrap; line-height: 1.8; font-size: 13px; }
-.greet { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 20px; position: relative; }
-.avatar { background: var(--app-primary); font-size: 20px; }
-.hello { font-size: 20px; font-weight: 700; margin-bottom: 4px; }
-.stats { display: flex; gap: 42px; }
+.greet { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 20px; position: relative; padding: 20px 22px; }
+.avatar { background: var(--app-primary-soft); color: var(--app-primary); font-size: 20px; font-family: "Songti SC", "STSong", serif; font-weight: 700; border: 1px solid var(--app-border); }
+.hello { font-size: 21px; font-weight: 700; margin-bottom: 5px; font-family: "Songti SC", "STSong", "Noto Serif SC", serif; letter-spacing: .02em; }
+.stats { display: flex; gap: 40px; }
 .stat { text-align: center; }
-.stat .num { font-size: 26px; font-weight: 700; }
+.stat .num { font-size: 26px; font-weight: 700; font-family: "Songti SC", "STSong", serif; }
 .stat .muted { font-size: 12px; }
-.ver { position: absolute; right: 16px; bottom: 12px; }
+.ver { position: absolute; right: 16px; bottom: 10px; }
 .quick-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 10px; }
 .quick {
-  position: relative; display: flex; flex-direction: column; align-items: center; gap: 8px;
-  padding: 16px 8px; border: 1px solid var(--app-border); border-radius: 10px; cursor: pointer;
-  transition: all .15s ease;
+  display: flex; align-items: center; gap: 10px;
+  padding: 13px 14px; border: 1px solid var(--app-border); border-radius: 10px; cursor: pointer;
+  color: var(--app-text); background: var(--app-card); transition: border-color .15s ease, background .15s ease;
 }
-.quick:hover { border-color: var(--app-primary); transform: translateY(-1px); }
-.quick :deep(.el-tag) { position: absolute; top: 6px; right: 8px; }
+.quick .el-icon { color: var(--app-primary); }
+.quick:hover { border-color: var(--app-primary); background: var(--app-bg); }
 .work-row { display: flex; justify-content: space-between; align-items: center; padding: 10px 0; border-bottom: 1px dashed var(--app-border); cursor: pointer; }
 .work-row:last-child { border-bottom: none; }
 .work-title { font-weight: 600; margin-bottom: 2px; }
@@ -192,6 +198,6 @@ onMounted(async () => {
 .feed-name { font-weight: 600; }
 .feed-reason { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .feed-delta { font-weight: 700; width: 56px; text-align: right; }
-.plus { color: #67c23a; }
-.minus { color: #f56c6c; }
+.plus { color: #2f7d5b; }
+.minus { color: #b5482f; }
 </style>

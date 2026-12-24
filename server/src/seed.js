@@ -76,7 +76,35 @@ function ensureExtras() {
   }
 }
 
+/** 管理员账号：只创建一个；密码可用 TK_ADMIN_PASSWORD 指定，否则首次启动随机生成并写入 data/admin-credentials.txt */
+function ensureAdmin() {
+  if (get("SELECT id FROM users WHERE role = 'admin' LIMIT 1")) return;
+  const fs = require('node:fs');
+  const path = require('node:path');
+  const account = String(process.env.TK_ADMIN_ACCOUNT || 'admin').trim().toLowerCase();
+  // 若该账号已被教师注册，避免冲突，改用 admin_<n>
+  let acct = account;
+  for (let i = 2; get('SELECT id FROM users WHERE LOWER(account) = ?', acct); i++) acct = account + i;
+  const passEnv = process.env.TK_ADMIN_PASSWORD ? String(process.env.TK_ADMIN_PASSWORD) : '';
+  const password = passEnv || crypto.randomBytes(6).toString('hex');
+  const uid = 'a' + crypto.createHash('sha256').update('tk-admin$' + acct).digest('hex').slice(0, 16);
+  run('INSERT INTO users (id, account, password, name, role, created_at) VALUES (?,?,?,?,?,?)',
+    uid, acct, hash(password), '管理员', 'admin', now());
+  if (!passEnv) {
+    try {
+      const dir = path.join(__dirname, '..', '..', 'data');
+      fs.mkdirSync(dir, { recursive: true });
+      fs.writeFileSync(path.join(dir, 'admin-credentials.txt'),
+        `账号：${acct}\r\n密码：${password}\r\n（首次启动随机生成；可用环境变量 TK_ADMIN_PASSWORD 指定）\r\n`, 'utf8');
+    } catch (e) { /* ignore */ }
+    console.log(`  已创建管理员账号：${acct} / 密码 ${password}（已写入 data/admin-credentials.txt）`);
+  } else {
+    console.log(`  已创建管理员账号：${acct}（密码来自 TK_ADMIN_PASSWORD）`);
+  }
+}
+
 module.exports = function seed() {
   ensureDemo();
   ensureExtras();
+  ensureAdmin();
 };

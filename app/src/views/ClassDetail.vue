@@ -14,6 +14,47 @@
     </div>
 
     <el-tabs v-model="tab" class="mt16">
+      <el-tab-pane label="协作老师" name="teachers">
+        <div class="card">
+          <div class="row-between" style="margin-bottom: 12px">
+            <div>
+              <div class="card-title" style="margin: 0">一起管理这个班级的老师</div>
+              <div class="muted tiny" style="margin-top: 4px">其他老师登录后，在「班级」页输入老师邀请码即可加入协作</div>
+            </div>
+            <div class="row" v-if="cls?.invite">
+              <span class="invite-box">老师邀请码 <b class="mono">{{ cls.invite.code }}</b></span>
+              <el-button size="small" @click="copyText(cls.invite.code)">复制</el-button>
+            </div>
+          </div>
+          <el-table :data="cls?.teachers || []" size="default">
+            <el-table-column label="老师" min-width="160">
+              <template #default="{ row }">
+                <div class="cell-strong">{{ row.name || '未填姓名' }}</div>
+                <div class="muted tiny">{{ row.account }}</div>
+              </template>
+            </el-table-column>
+            <el-table-column label="身份" width="120">
+              <template #default="{ row }">
+                <el-tag size="small" :type="row.member_role === 'owner' ? 'warning' : 'info'">
+                  {{ row.member_role === 'owner' ? '创建者' : '协作老师' }}
+                </el-tag>
+              </template>
+            </el-table-column>
+            <el-table-column label="操作" width="140">
+              <template #default="{ row }">
+                <el-button v-if="row.member_role === 'owner'" link disabled>班主任</el-button>
+                <el-button v-else-if="cls?.admin || cls?.mine" link type="danger" @click="removeMember(row)">移除</el-button>
+                <el-button v-else-if="row.id === store.user?.id" link @click="leaveClass">退出协作</el-button>
+              </template>
+            </el-table-column>
+          </el-table>
+          <div v-if="!cls?.mine && !cls?.admin" class="muted tiny" style="margin-top: 10px">
+            你是协作老师，可以管理学生、作业与行为；邀请码与移除成员由创建者或管理员操作。
+            <el-button link type="danger" style="margin-left: 8px" @click="leaveClass">退出该班级</el-button>
+          </div>
+        </div>
+      </el-tab-pane>
+
       <el-tab-pane label="学生名单" name="students">
         <div class="card">
           <div v-if="!students.length" class="empty-hint">还没有学生，先去「学生」页导入吧</div>
@@ -128,6 +169,22 @@ async function removeStudent(s: any) {
   await studentApi.remove(s.id)
   await load()
 }
+async function copyText(t: string) {
+  try { await navigator.clipboard.writeText(t); ElMessage.success('已复制') } catch (e) { ElMessage.warning('复制失败，请手动选择') }
+}
+async function removeMember(m: any) {
+  await ElMessageBox.confirm(`确认将「${m.name || m.account}」移出该班级？`, '移除协作老师', { type: 'warning' })
+  await classApi.removeMember(classId.value, m.id)
+  ElMessage.success('已移除')
+  await load()
+}
+async function leaveClass() {
+  await ElMessageBox.confirm('确认退出这个班级的协作？', '退出协作', { type: 'warning' })
+  await classApi.leave(classId.value)
+  ElMessage.success('已退出')
+  store.loadClasses()
+  location.hash = '#/classes'
+}
 async function saveSeats() {
   await miscApi.saveSeats(classId.value, { rows: seatRows.value, cols: seatCols.value })
   ElMessage.success('座位表已保存')
@@ -149,4 +206,11 @@ onMounted(async () => {
   border: 1px solid var(--app-border); border-radius: 8px; min-height: 54px;
   display: grid; place-items: center; font-size: 13px; background: var(--app-bg);
 }
+.invite-box {
+  font-size: 12px; color: var(--app-muted); border: 1px solid var(--app-border);
+  border-radius: 8px; padding: 5px 10px; background: var(--app-bg);
+}
+.invite-box b { color: var(--app-text); font-size: 14px; letter-spacing: .08em; }
+.cell-strong { font-weight: 600; }
+.mono { font-family: ui-monospace, Consolas, monospace; }
 </style>

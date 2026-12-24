@@ -24,7 +24,7 @@
       <div v-for="c in sorted" :key="c.id" class="card cls-card">
         <div class="row-between">
           <div class="cls-name">{{ c.name }}</div>
-          <el-tag size="small" :type="c.mine ? 'primary' : 'info'" effect="plain">{{ c.mine ? '我创建的' : '任课老师' }}</el-tag>
+          <el-tag size="small" :type="c.mine ? 'primary' : c.admin ? 'warning' : 'info'" effect="plain">{{ c.mine ? '我创建的' : c.admin ? '管理员' : '协作老师' }}</el-tag>
         </div>
         <div class="muted tiny">创建于：{{ c.created_at }}</div>
         <div class="divider"></div>
@@ -33,10 +33,12 @@
           <div><b>{{ c.parentBound }}</b><span class="muted tiny"> 人已绑定家长</span></div>
           <div><b>{{ c.workCount }}</b><span class="muted tiny"> 份作业</span></div>
         </div>
-        <div class="row actions">
-          <el-button size="small" @click="showInvite(c, 'teacher')">邀请老师</el-button>
-          <el-button size="small" @click="showInvite(c, 'parent')">邀请家长</el-button>
+        <div class="row actions" style="flex-wrap: wrap">
+          <el-button v-if="c.mine || c.admin" size="small" @click="showInvite(c, 'teacher')">邀请老师</el-button>
+          <el-button v-if="c.mine || c.admin" size="small" @click="showInvite(c, 'parent')">邀请家长</el-button>
           <el-button size="small" type="primary" @click="$router.push('/classes/' + c.id)">查看详情</el-button>
+          <el-button v-if="c.mine || c.admin" size="small" @click="openEdit(c)">编辑</el-button>
+          <el-button v-if="c.mine || c.admin" size="small" type="danger" @click="removeClass(c)">删除</el-button>
         </div>
       </div>
     </div>
@@ -79,7 +81,7 @@
         <div class="invite-class">{{ inviteClass?.name }}</div>
         <div class="muted tiny">{{ inviteType === 'parent' ? '家长邀请码' : '老师邀请码' }}</div>
         <div class="invite-code">{{ inviteType === 'parent' ? invite?.parentCode : invite?.code }}</div>
-        <div class="muted tiny">{{ inviteType === 'parent' ? '家长在登录页「邀请码登录」输入该码 + 学生码 + 手机号 + 自设密码即可激活' : '其他老师输入该码加入本班' }}</div>
+        <div class="muted tiny">{{ inviteType === 'parent' ? '家长在登录页「家长激活」输入该码 + 学生码 + 手机号 + 自设密码即可激活' : '其他老师输入该码加入本班共同管理' }}</div>
         <div v-if="inviteType === 'parent'" class="muted tiny" style="margin-top: 6px; color: #d03050">⚠ 邀请码一次性：任一位家长激活后自动失效，下一位家长请点「重置邀请码」生成新码</div>
       </div>
       <template #footer>
@@ -93,7 +95,7 @@
 <script setup lang="ts">
 import { computed, onMounted, reactive, ref } from 'vue'
 import { useRoute } from 'vue-router'
-import { ElMessage } from 'element-plus'
+import { ElMessage, ElMessageBox } from 'element-plus'
 import { classApi, studentApi } from '@/api'
 import { useUserStore } from '@/stores/user'
 
@@ -126,6 +128,17 @@ async function load() {
   store.setClasses(list.value)
 }
 function openCreate() { editing.value = null; form.name = ''; form.grade = ''; form.subject = ''; createVisible.value = true }
+function openEdit(c: any) {
+  editing.value = c
+  form.name = c.name || ''; form.grade = c.grade || ''; form.subject = c.subject || ''
+  createVisible.value = true
+}
+async function removeClass(c: any) {
+  await ElMessageBox.confirm(`确认删除班级「${c.name}」？班级内学生、作业等数据会一并删除。`, '删除班级', { type: 'warning' })
+  await classApi.remove(c.id)
+  ElMessage.success('已删除')
+  await load()
+}
 async function save() {
   if (!form.name.trim()) return ElMessage.warning('请输入班级名称')
   if (editing.value) await classApi.update(editing.value.id, { ...form })

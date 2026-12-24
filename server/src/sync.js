@@ -11,7 +11,7 @@ const { db, get, all, run } = require('./db');
 
 const TABLES = new Set(['users', 'classes', 'class_teachers', 'student_groups', 'students', 'work_kinds', 'work_subjects',
   'tag_groups', 'tags', 'works', 'work_checks', 'behaviors', 'behavior_records', 'integral_records', 'notes',
-  'seats', 'schedules', 'announcements', 'parent_students']);
+  'seats', 'schedules', 'announcements', 'parent_students', 'parent_messages']);
 const pkCol = (t) => (t === 'seats' || t === 'schedules') ? 'class_id' : 'id';
 
 const DISCOVERY_PORT = Number(process.env.TK_SYNC_PORT || 8898);

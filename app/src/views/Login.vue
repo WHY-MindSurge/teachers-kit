@@ -81,7 +81,10 @@
         <el-button type="primary" size="large" class="w-full" :loading="loading" @click="submitRegister">
           注册并登录
         </el-button>
-        <p class="muted tiny center">注册后登录，应用会自动开启多设备同步</p>
+        <p class="muted tiny center" style="line-height: 1.8">
+          每位老师使用独立账号，只能管理自己的班级；需要一起管理同一班级时，让班主任把「老师邀请码」发给你，在「班级 → 加入班级」输入即可协作。<br />
+          家长不在此注册，请用「家长激活」。
+        </p>
       </el-form>
 
       <!-- 扫码登录：手机已登录后扫一扫，电脑直接登录 -->

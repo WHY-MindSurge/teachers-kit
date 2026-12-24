@@ -1,5 +1,6 @@
 'use strict';
 const { all, get, run, id, now } = require('../db');
+const { classAccess } = require('../access');
 
 const os = require('node:os');
 const fsx = require('node:fs');
@@ -58,11 +59,13 @@ module.exports = (route) => {
 
   /* 座位表 */
   route('GET', '/api/classes/:id/seats', ({ user, params }) => {
+    classAccess(user, params.id);
     const row = get('SELECT * FROM seats WHERE class_id = ?', params.id);
     return row ? JSON.parse(row.layout) : { rows: 6, cols: 8, seats: [] };
   });
 
   route('PUT', '/api/classes/:id/seats', ({ user, params, body }) => {
+    classAccess(user, params.id);
     const layout = JSON.stringify(body || {});
     const exist = get('SELECT class_id FROM seats WHERE class_id = ?', params.id);
     if (exist) run('UPDATE seats SET layout = ?, updated_at = ? WHERE class_id = ?', layout, now(), params.id);
@@ -71,12 +74,14 @@ module.exports = (route) => {
   });
 
   /* 课程表 */
-  route('GET', '/api/classes/:id/schedules', ({ params }) => {
+  route('GET', '/api/classes/:id/schedules', ({ user, params }) => {
+    classAccess(user, params.id);
     const row = get('SELECT * FROM schedules WHERE class_id = ?', params.id);
     return row ? JSON.parse(row.layout) : { subjects: [], lessons: [] };
   });
 
-  route('PUT', '/api/classes/:id/schedules', ({ params, body }) => {
+  route('PUT', '/api/classes/:id/schedules', ({ user, params, body }) => {
+    classAccess(user, params.id);
     const layout = JSON.stringify(body || {});
     const exist = get('SELECT class_id FROM schedules WHERE class_id = ?', params.id);
     if (exist) run('UPDATE schedules SET layout = ?, updated_at = ? WHERE class_id = ?', layout, now(), params.id);

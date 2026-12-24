@@ -19,6 +19,7 @@ const routes = [
       { path: 'works/:id', name: 'work-detail', component: () => import('@/views/WorkDetail.vue'), meta: { title: '作业详情', hidden: true } },
       { path: 'behavior', name: 'behavior', component: () => import('@/views/Behavior.vue'), meta: { title: '行为', icon: 'Star' } },
       { path: 'report', name: 'report', component: () => import('@/views/Report.vue'), meta: { title: '分析中心', icon: 'DataAnalysis' } },
+      { path: 'admin', name: 'admin', component: () => import('@/views/Admin.vue'), meta: { title: '管理后台', icon: 'Monitor' } },
       { path: 'stucode', name: 'stucode', component: () => import('@/views/StuCode.vue'), meta: { title: '制作学生码', icon: 'Postcard' } },
       { path: 'my', name: 'my', component: () => import('@/views/My.vue'), meta: { title: '我的', icon: 'UserFilled' } },
       { path: 'readbook', name: 'readbook', component: () => import('@/views/Readbook.vue'), meta: { title: '教程', icon: 'Reading' } }
