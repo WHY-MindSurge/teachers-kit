@@ -29,6 +29,27 @@ function groupAccess(user, tg) {
   return tg;
 }
 
+// 给目标班级找一个可用的状态组：本身可用则直接用；属于别的班级则按同名组/新建复制
+function groupForClass(user, tg, classId) {
+  if (!tg.class_id || tg.class_id === classId) {
+    if (tg.class_id) classAccess(user, tg.class_id);
+    return tg;
+  }
+  classAccess(user, classId);
+  const same = all('SELECT * FROM tag_groups WHERE owner_id = ? AND class_id = ? ORDER BY created_at', user.id, classId)
+    .find(g => g.name === tg.name);
+  if (same) return same;
+  const gid = id();
+  run('INSERT INTO tag_groups (id, owner_id, class_id, name, created_at) VALUES (?,?,?,?,?)',
+    gid, user.id, classId, tg.name, now());
+  const tags = all('SELECT * FROM tags WHERE group_id = ? ORDER BY sort, rowid', tg.id);
+  for (const t of tags) {
+    run('INSERT INTO tags (id, group_id, name, is_finish, score, color, sort) VALUES (?,?,?,?,?,?,?)',
+      id(), gid, t.name, t.is_finish, t.score, t.color, t.sort);
+  }
+  return get('SELECT * FROM tag_groups WHERE id = ?', gid);
+}
+
 function groupOfTag(tagId) {
   const t = get('SELECT * FROM tags WHERE id = ?', tagId);
   if (!t) throw new Error('状态不存在');
@@ -170,34 +191,54 @@ module.exports = (route) => {
     const args = [classId];
     if (kw) { cond.push('w.title LIKE ?'); args.push(`%${kw}%`); }
     if (kindId) { cond.push('w.kind_id = ?'); args.push(kindId); }
-    const rows = all(`SELECT w.*, u.name AS creator_name FROM works w LEFT JOIN users u ON u.id = w.owner_id
+    const rows = all(`SELECT w.*, u.name AS creator_name, c.name AS class_name, k.name AS kind_name
+      FROM works w LEFT JOIN users u ON u.id = w.owner_id
+      LEFT JOIN classes c ON c.id = w.class_id
+      LEFT JOIN work_kinds k ON k.id = w.kind_id
       WHERE ${cond.join(' AND ')} ORDER BY w.work_date DESC, w.created_at DESC`, ...args);
     return rows.map(w => {
       const stats = all('SELECT tag_id, COUNT(*) AS n FROM work_checks WHERE work_id = ? GROUP BY tag_id', w.id);
       const stuTotal = get('SELECT COUNT(*) AS n FROM students WHERE class_id = ?', w.class_id).n;
-      return { ...decodeWork(w), stats, studentTotal: stuTotal };
+      const doneTotal = get(`SELECT COUNT(*) AS n FROM work_checks wc JOIN tags t ON t.id = wc.tag_id
+        WHERE wc.work_id = ? AND t.is_finish = 1`, w.id).n;
+      return {
+        ...decodeWork(w), stats, studentTotal: stuTotal, doneTotal,
+        finished: stuTotal > 0 && doneTotal >= stuTotal
+      };
     });
   });
 
   route('POST', '/api/works', ({ user, body }) => {
-    const classId = String(body.classId || '');
-    classAccess(user, classId);
+    const classIds = Array.isArray(body.classIds)
+      ? [...new Set(body.classIds.map(String).filter(Boolean))]
+      : [String(body.classId || '')].filter(Boolean);
+    if (!classIds.length) throw new Error('未选择任何班级');
+    for (const cid of classIds) classAccess(user, cid);
     const title = String(body.title || '').trim();
     if (!title) throw new Error('作业标题不能为空');
     if (!body.tagGroupId) throw new Error('状态组不能为空');
-    if (!get('SELECT id FROM tag_groups WHERE id = ?', body.tagGroupId)) throw new Error('状态组不存在');
-    const wid = id();
-    run(`INSERT INTO works (id, owner_id, class_id, kind_id, subject, tag_group_id, title, content, images,
-        work_date, is_show, is_show_image, is_show_score, is_show_comment, created_at)
-        VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
-      wid, user.id, classId, body.kindId || null, body.subject || '', body.tagGroupId,
-      title, body.content || '', (body.images || []).join(','),
-      body.workDate || now().slice(0, 10),
-      body.power && body.power.work === false ? 0 : 1,
-      body.power && body.power.image === false ? 0 : 1,
-      body.power && body.power.score === false ? 0 : 1,
-      body.power && body.power.comment === false ? 0 : 1, now());
-    return decodeWork(get('SELECT * FROM works WHERE id = ?', wid));
+    const tg = get('SELECT * FROM tag_groups WHERE id = ?', body.tagGroupId);
+    if (!tg) throw new Error('状态组不存在');
+    const ids = [];
+    tx(() => {
+      for (const classId of classIds) {
+        const g = groupForClass(user, tg, classId);
+        const wid = id();
+        run(`INSERT INTO works (id, owner_id, class_id, kind_id, subject, tag_group_id, title, content, images,
+            work_date, is_show, is_show_image, is_show_score, is_show_comment, created_at)
+            VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
+          wid, user.id, classId, body.kindId || null, body.subject || '', g.id,
+          title, body.content || '', (body.images || []).join(','),
+          body.workDate || now().slice(0, 10),
+          body.power && body.power.work === false ? 0 : 1,
+          body.power && body.power.image === false ? 0 : 1,
+          body.power && body.power.score === false ? 0 : 1,
+          body.power && body.power.comment === false ? 0 : 1, now());
+        ids.push(wid);
+      }
+    });
+    const first = decodeWork(get('SELECT * FROM works WHERE id = ?', ids[0]));
+    return ids.length === 1 ? first : { created: ids.length, items: ids.map(x => decodeWork(get('SELECT * FROM works WHERE id = ?', x))) };
   });
 
   route('GET', '/api/works/:id', ({ user, params }) => {
@@ -217,18 +258,30 @@ module.exports = (route) => {
     const w = get('SELECT * FROM works WHERE id = ?', params.id);
     if (!w) throw new Error('作业不存在');
     classAccess(user, w.class_id);
-    run(`UPDATE works SET title = ?, content = ?, kind_id = ?, subject = ?, tag_group_id = ?,
-        images = ?, work_date = ?, is_show = ?, is_show_image = ?, is_show_score = ?, is_show_comment = ?
-        WHERE id = ?`,
-      String(body.title ?? w.title).trim(), body.content ?? w.content, body.kindId ?? w.kind_id,
-      body.subject ?? w.subject, body.tagGroupId ?? w.tag_group_id,
-      Array.isArray(body.images) ? body.images.join(',') : w.images,
-      body.workDate ?? w.work_date,
-      body.power ? (body.power.work ? 1 : 0) : w.is_show,
-      body.power ? (body.power.image ? 1 : 0) : w.is_show_image,
-      body.power ? (body.power.score ? 1 : 0) : w.is_show_score,
-      body.power ? (body.power.comment ? 1 : 0) : w.is_show_comment,
-      w.id);
+    const newClassId = body.classId ? String(body.classId) : w.class_id;
+    if (newClassId !== w.class_id) classAccess(user, newClassId);
+    let groupId = body.tagGroupId ?? w.tag_group_id;
+    if (body.tagGroupId) {
+      const tg = get('SELECT * FROM tag_groups WHERE id = ?', body.tagGroupId);
+      if (!tg) throw new Error('状态组不存在');
+      groupId = groupForClass(user, tg, newClassId).id;
+    }
+    const moved = newClassId !== w.class_id;
+    tx(() => {
+      run(`UPDATE works SET title = ?, content = ?, kind_id = ?, subject = ?, tag_group_id = ?, class_id = ?,
+          images = ?, work_date = ?, is_show = ?, is_show_image = ?, is_show_score = ?, is_show_comment = ?
+          WHERE id = ?`,
+        String(body.title ?? w.title).trim(), body.content ?? w.content, body.kindId ?? w.kind_id,
+        body.subject ?? w.subject, groupId, newClassId,
+        Array.isArray(body.images) ? body.images.join(',') : w.images,
+        body.workDate ?? w.work_date,
+        body.power ? (body.power.work ? 1 : 0) : w.is_show,
+        body.power ? (body.power.image ? 1 : 0) : w.is_show_image,
+        body.power ? (body.power.score ? 1 : 0) : w.is_show_score,
+        body.power ? (body.power.comment ? 1 : 0) : w.is_show_comment,
+        w.id);
+      if (moved) run('DELETE FROM work_checks WHERE work_id = ?', w.id);
+    });
     return decodeWork(get('SELECT * FROM works WHERE id = ?', w.id));
   });
 

@@ -37,7 +37,7 @@ require('./server/src/index.js');
 
 fs.writeFileSync(path.join(DEST, 'package.json'), JSON.stringify({
   name: 'teachers-kit-node',
-  version: '1.6.0',
+  version: '1.6.1',
   private: true,
   main: 'main.js'
 }, null, 2) + '\n');
